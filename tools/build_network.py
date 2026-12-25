@@ -22,7 +22,7 @@ import math
 import numpy as np
 from scipy.ndimage import map_coordinates
 
-from build_relief import EAST, HEIGHT, WEST, WIDTH, X0, X1, Y0, Y1, mercator
+from build_relief import CORE
 from common import CACHE_DIR, DATA_DIR, read_json, write_json
 
 M_LAT = 111320.0
@@ -44,11 +44,7 @@ DEM = np.load(CACHE_DIR / "dem.npy")
 
 
 def altitude(points) -> list[float]:
-    cols, rows = [], []
-    for lon, lat in points:
-        x, y = mercator(lon, lat)
-        cols.append((x - X0) / (X1 - X0) * WIDTH - 0.5)
-        rows.append((Y1 - y) / (Y1 - Y0) * HEIGHT - 0.5)
+    cols, rows = np.array([CORE.pixel(lon, lat) for lon, lat in points]).T - 0.5
     return [float(z) for z in map_coordinates(DEM, [rows, cols], order=1)]
 
 

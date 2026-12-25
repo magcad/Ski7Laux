@@ -225,7 +225,7 @@ export class Network {
       const w = this.#weigh(s.edge, s.line, ctx, 0);
       // Sur une piste entre-temps fermée ou trop dure, il faut bien en sortir : on y est.
       const time = (w?.time ?? lineLength(s.line) / 3) + (s.hit?.effort ?? 0);
-      relax(s.to, { cost: (w?.cost ?? time * 3) + s.extra, time, prev: null, leg: { edge: s.edge, line: s.line } });
+      relax(s.to, { cost: (w?.cost ?? time * 3) + s.extra, time, prev: null, leg: { edge: s.edge, line: s.line, time } });
     }
     while (open.length) {
       let min = 0;
@@ -235,7 +235,7 @@ export class Network {
       if (cost > here.cost) continue;
       for (const { edge, to, line } of this.out[node]) {
         const w = this.#weigh(edge, line, ctx, here.time);
-        if (w) relax(to, { cost: here.cost + w.cost, time: here.time + w.time, prev: node, leg: { edge, line } });
+        if (w) relax(to, { cost: here.cost + w.cost, time: here.time + w.time, prev: node, leg: { edge, line, time: w.time } });
       }
     }
     return best;
@@ -248,7 +248,7 @@ export class Network {
       const base = best[end.from];
       const w = base && this.#weigh(end.edge, end.line, ctx, base.time);
       const cost = w ? base.cost + w.cost + (end.extra ?? 0) : Infinity;
-      if (cost < (win?.cost ?? Infinity)) win = { cost, time: base.time + w.time, node: end.from, leg: { edge: end.edge, line: end.line } };
+      if (cost < (win?.cost ?? Infinity)) win = { cost, time: base.time + w.time, node: end.from, leg: { edge: end.edge, line: end.line, time: w.time } };
     }
     // Départ et arrivée sur le même tronçon, l'arrivée en aval : tout droit.
     if (!from.lifts && !to.lifts) {
@@ -258,7 +258,7 @@ export class Network {
           const line = slice(s.edge.line, s.hit.at, e.hit.at);
           const w = this.#weigh(s.edge, line, ctx, 0);
           const cost = w ? w.cost + s.extra + e.extra : Infinity;
-          if (cost < (win?.cost ?? Infinity)) win = { cost, time: w.time, node: null, leg: { edge: s.edge, line } };
+          if (cost < (win?.cost ?? Infinity)) win = { cost, time: w.time, node: null, leg: { edge: s.edge, line, time: w.time } };
         }
       }
     }
@@ -342,11 +342,13 @@ export class Network {
   /** Tronçons → étapes qu'on peut dire à voix haute. */
   #steps(legs, byId) {
     const steps = [];
-    for (const { edge, line } of legs) {
+    for (const { edge, line, time } of legs) {
       const last = steps.at(-1);
       const kind = edge.k === 'lift' || edge.k === 'piste' ? edge.k : 'walk';
-      if (last && last.kind === kind && last.id === (edge.id ?? null)) last.line = [...last.line, ...line.slice(1)];
-      else steps.push({ kind, id: edge.id ?? null, line: [...line] });
+      if (last && last.kind === kind && last.id === (edge.id ?? null)) {
+        last.line = [...last.line, ...line.slice(1)];
+        last.time += time;
+      } else steps.push({ kind, id: edge.id ?? null, line: [...line], time });
     }
     // Traverser une piste sur 40 m ou pousser jusqu'au portillon n'est pas une étape : on
     // rattache le bout de chemin à la voisine, sans perdre son tracé.
@@ -356,6 +358,7 @@ export class Network {
       const [minor] = steps.splice(i, 1);
       const next = steps[i];
       const previous = steps[i - 1];
+      (next ?? previous).time += minor.time;
       // Vers la suivante si c'est une descente, sinon à la fin de la précédente ; jamais
       // dans une remontée, dont le tracé doit rester celui du câble.
       if (next && next.kind !== 'lift') next.line = [...minor.line, ...next.line.slice(1)];
@@ -364,6 +367,7 @@ export class Network {
       else previous.tail = minor.line;
       if (previous && next && previous.kind === next.kind && previous.id === next.id && previous.kind !== 'lift') {
         previous.line = [...previous.line, ...next.line.slice(1)];
+        previous.time += next.time;
         steps.splice(i, 1);
         i -= 1;
       }
@@ -397,7 +401,7 @@ export class Network {
 }
 
 /**
- * Où en est-on du trajet : étape en cours et écart au tracé, en mètres. On ne regarde que
+ * Où en est-on du trajet : étape en cours, écart au tracé et reste de l'étape, en mètres. On ne regarde que
  * l'étape en cours et la suivante, sinon croiser une piste de la fin du trajet ferait sauter
  * tout ce qui précède. Le reste n'est examiné que si l'on en est vraiment sorti.
  */
@@ -407,9 +411,11 @@ export function progress(steps, lon, lat, after = 0) {
 }
 
 function scan(steps, lon, lat, after, until) {
-  let best = { step: after, gap: Infinity };
+  let best = { step: after, gap: Infinity, left: 0 };
   steps.forEach((s, i) => {
     if (i < after || i > until) return;
+    let here = { gap: Infinity, at: 0 };
+    let at = 0;
     for (const line of [s.approach, s.line, s.tail]) {
       if (!line) continue;
       for (let k = 0; k < line.length - 1; k += 1) {
@@ -418,11 +424,22 @@ function scan(steps, lon, lat, after, until) {
         const n = dx * dx + dy * dy;
         const t = n ? Math.min(1, Math.max(0, ((lon - a[0]) * M_LON * dx + (lat - a[1]) * M_LAT * dy) / n)) : 0;
         const gap = dist([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], [lon, lat]);
-        if (gap < best.gap - 8) best = { step: i, gap };
+        if (gap < here.gap) here = { gap, at: at + t * Math.sqrt(n) };
+        at += Math.sqrt(n);
       }
     }
+    // Huit mètres d'avance pour changer d'étape : à la jonction, le GPS hésite.
+    if (here.gap < best.gap - 8) best = { step: i, gap: here.gap, left: at - here.at };
   });
   return best;
+}
+
+/** Secondes restantes, `left` mètres avant la fin de l'étape `step`. */
+export function timeLeft(steps, step, left) {
+  const now = steps[step];
+  const full = [now.approach, now.line, now.tail].reduce((sum, line) => sum + (line ? lineLength(line) : 0), 0);
+  const share = full ? Math.min(1, left / full) : 0;
+  return now.time * share + steps.slice(step + 1).reduce((sum, s) => sum + s.time, 0);
 }
 
 export const formatDuration = (seconds) => {

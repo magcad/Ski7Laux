@@ -102,6 +102,7 @@ small { font-size: .8rem; color: var(--muted); }
   position: absolute; top: 8px; left: calc(50% + 9px); width: 9px; height: 9px;
   border-radius: 50%; background: var(--open); border: 2px solid var(--bg); box-sizing: content-box;
 }
+.tabs__live--trip { background: #ff6a00; }
 
 /* ------------------------------------------------------------ rail et fiche */
 
@@ -152,10 +153,23 @@ small { font-size: .8rem; color: var(--muted); }
 .eta { display: flex; align-items: center; gap: .45rem; padding: .5rem .7rem; background: var(--surface-2); border-radius: var(--r-sm); min-width: 0; }
 .eta i { width: 14px; height: 5px; flex: none; border-radius: 3px; background: var(--c); }
 .eta span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trip__more {
-  position: sticky; bottom: 0; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line);
-  background: var(--surface); color: var(--accent); font-weight: 650;
+.trip__foot {
+  position: sticky; bottom: 0; z-index: 1; display: flex; gap: .5rem; padding: .6rem .8rem;
+  background: var(--surface); border-top: 1px solid var(--line);
 }
+.trip__foot .btn { min-height: 50px; }
+.btn.btn--start, .btn.btn--stop { flex: 1; display: flex; align-items: center; justify-content: center; gap: .5rem; font-size: 1.05rem; font-weight: 700; }
+.btn.btn--start { background: #ff6a00; border-color: #ff6a00; color: #1d0c00; font-size: 1.2rem; }
+.btn.btn--stop { background: #c22f2f; border-color: #c22f2f; color: #fff; }
+.trip__wait { padding: .6rem .9rem; color: var(--planned); font-size: .9rem; }
+.now { display: flex; align-items: center; gap: .8rem; padding: .8rem .9rem .5rem; }
+.now b { font-size: 1.2rem; line-height: 1.25; }
+.now__mark { width: 34px; flex: none; display: grid; place-items: center; }
+.now__mark .ico { width: 32px; height: 32px; }
+.now__mark .level { width: 22px; height: 22px; }
+.now__left { color: #ff9a4d; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.now__left:not(:empty)::after { content: ' · '; }
+.trip__next { padding: 0 .9rem .8rem; color: var(--muted); font-size: .92rem; }
 /* Sur la carte, un trajet affiché remplace l'invitation à en choisir un. */
 body:has(.trip:not([hidden])) .go { visibility: hidden; }
 .steps { margin: 0; padding: 0; list-style: none; }

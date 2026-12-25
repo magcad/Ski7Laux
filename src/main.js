@@ -3,10 +3,10 @@
 import { $, h, icon } from './dom.js';
 import { distanceMeters, Geolocator } from './geo.js';
 import { formatCode, Group, memberColor, newCode, parseCode } from './group.js';
-import { goPanel, tripView } from './guide.js';
+import { goPanel, remaining, tripView } from './guide.js';
 import { SkiMap } from './map.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
-import { domainMode, Network, progress, REACH_M } from './route.js';
+import { domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
 import { Settings, today } from './settings.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
@@ -16,6 +16,7 @@ const MEMBER_OLD_MIN = 10;
 const OFF_ROUTE_M = 90;      // écart au tracé qui compte comme une sortie
 const OFF_ROUTE_FIXES = 4;   // … s'il dure : une position isolée peut être fausse
 const ARRIVED_M = 35;
+const IN_VILLAGE_M = 150;
 const MEET_VALID_MIN = 45;   // une proposition plus ancienne n'a plus de sens
 
 const TABS = {
@@ -33,7 +34,9 @@ const app = {
   network: null, viewer: null, measure() {},
   told: null,     // dernier rendez-vous envoyé
   from: null,     // départ choisi à la main ; `null` : le GPS
-  trip: null,     // { to, plan, step, open, anyway, off }
+  // { to, plan, step, open, anyway, off, meet } ; puis, une fois lancé par « Go » :
+  // started, tracked (le GPS le suit vraiment), left (m) et seconds (s) restants
+  trip: null,
   picking: false, // le prochain appui sur la carte désigne le départ
 
   get sharing() {
@@ -317,7 +320,7 @@ const app = {
     const { lon, lat, lifts, label, village } = this.trip?.to ?? {};
     // La position d'un membre du groupe n'est pas gardée : elle ne vaut que sur le moment.
     const keep = this.trip && !this.trip.to.member;
-    this.settings.update({ trip: keep ? { day: today(), to: { lon, lat, lifts, label, village }, from: this.from } : null });
+    this.settings.update({ trip: keep ? { day: today(), to: { lon, lat, lifts, label, village }, from: this.from, started: Boolean(this.trip.started) } : null });
   },
 
   replan({ fit = false } = {}) {
@@ -326,6 +329,8 @@ const app = {
       const from = this.origin();
       trip.step = 0;
       trip.off = 0;
+      trip.left = null;
+      trip.apart = null;
       if (from && trip.meet) this.planMeet(from);
       else trip.plan = from && this.network.plan({ from, to: trip.to, byId: this.status.byId, maxLevel: this.settings.get('maxLevel'), anyway: trip.anyway });
     }
@@ -347,8 +352,38 @@ const app = {
     if (this.sharing && this.geo.position) this.group.share(this.geo.position, this.settings.get('memberName'));
   },
 
+  /** « Go » : à partir d'ici, le trajet suit la personne jusqu'à l'arrivée ou l'arrêt. */
+  startTrip() {
+    const { trip } = this;
+    Object.assign(trip, { started: true, tracked: false, open: false, off: 0, left: null });
+    this.settings.update({ locate: true });
+    this.startGps();
+    this.keepAwake();
+    this.saveTrip();
+    this.renderTrip();
+    if (this.geo.position && this.geo.status === 'active') this.followTrip(this.geo.position);
+  },
+
+  /** Pourquoi le trajet lancé n'avance pas encore, ou `null` s'il est suivi. */
+  tripWait() {
+    if (['denied', 'error', 'unsupported', 'imprecise'].includes(this.geo.status)) return this.geo.message;
+    if (!this.geo.position) return 'Recherche de votre position…';
+    return this.trip.tracked ? null : 'Vous n’êtes pas encore sur les pistes : le suivi commencera tout seul en y arrivant.';
+  },
+
+  /** Écran allumé pendant le trajet : éteint, le téléphone ne donne plus sa position. */
+  async keepAwake() {
+    if (!this.trip?.started || this.wake || document.hidden || !navigator.wakeLock) return;
+    try {
+      const lock = this.wake = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { if (this.wake === lock) this.wake = null; });
+      if (!this.trip?.started) lock.release(); // arrêté pendant la demande
+    } catch { this.wake = null; } // refusé, batterie faible : le trajet marche quand même
+  },
+
   endTrip() {
     this.trip = null;
+    this.wake?.release();
     this.forgetMeet();
     this.from = null;
     this.picking = false;
@@ -394,37 +429,76 @@ const app = {
 
   renderTrip() {
     const node = $('trip');
-    node.hidden = !this.trip || Boolean(this.selected);
+    $('live-trip').hidden = !this.trip?.started;
+    // Lancé, il reste affiché quoi qu'on touche sur la carte.
+    node.hidden = !this.trip || (Boolean(this.selected) && !this.trip.started);
     if (node.hidden) return;
+    // Un doigt est posé sur un bouton : le remplacer maintenant ferait perdre l'appui.
+    if (node.querySelector('button:active')) { clearTimeout(this.tripTimer); this.tripTimer = setTimeout(() => this.renderTrip(), 250); return; }
     const { scrollTop } = node;
     node.replaceChildren(...tripView(this).flat(3).filter(Boolean));
     node.scrollTop = scrollTop;
   },
 
-  /** Suit le skieur : étape en cours, sortie du tracé, arrivée. */
+  /** Suit le skieur, une fois le trajet lancé : étape en cours, sortie du tracé, arrivée. */
   followTrip(position) {
     const { trip } = this;
-    if (!trip || this.from) return;
-    if (!trip.plan || trip.plan.problem === 'far-start') { this.replan({ fit: true }); return; }
-    const { steps } = trip.plan;
-    if (!steps?.length) return;
+    if (!trip || !this.network) return;
+    const { lon, lat } = position;
+    const near = this.network.gap(lon, lat) <= FAR_M;
+    const undone = !trip.plan || trip.plan.problem === 'far-start';
+    if (!this.from && undone && (near || !trip.plan)) this.replan({ fit: !trip.started });
+    if (!trip.started) return;
+    if (!near) {
+      if (trip.tracked) { trip.tracked = false; this.renderTrip(); }
+      return;
+    }
 
-    const end = steps.at(-1).line.at(-1);
-    const { step, gap } = progress(steps, position.lon, position.lat, trip.step);
-    if (step >= steps.length - 1 && distanceMeters(position.lon, position.lat, end[0], end[1]) < ARRIVED_M) {
-      this.toast(`Vous êtes arrivé : ${trip.to.label}.`);
+    if (!trip.tracked) {
+      trip.tracked = true;
+      // Le GPS prend le relais du départ choisi à la main.
+      this.from = null;
+      this.map.setPin('from', null);
+      const { steps } = trip.plan ?? {};
+      if (!steps?.length || progress(steps, lon, lat).gap > OFF_ROUTE_M) this.replan();
+      else this.saveTrip();
+      this.renderTrip();
+      this.measure();
+      this.map.setFollowing(true);
+      this.map.goTo(lon, lat);
+    }
+
+    const steps = trip.plan?.steps;
+    if (!steps) return;
+    const end = steps.at(-1)?.line.at(-1);
+    const { step, gap, left } = end ? progress(steps, lon, lat, trip.step) : { step: 0, gap: 0, left: 0 };
+    // Un village, c'est un lieu et non un portillon : par quelque côté qu'on y entre, on y est.
+    const inVillage = trip.to.village && distanceMeters(lon, lat, trip.to.lon, trip.to.lat) < IN_VILLAGE_M;
+    if (!end || inVillage || (step >= steps.length - 1 && distanceMeters(lon, lat, end[0], end[1]) < ARRIVED_M)) {
+      this.toast(trip.meet ? `Vous êtes au rendez-vous avec ${trip.meet.name}, au pied de ${trip.to.label}.` : `Vous êtes arrivé : ${trip.to.label}.`);
       this.endTrip();
       return;
     }
-    trip.off = gap > Math.max(OFF_ROUTE_M, (position.accuracy ?? 0) * 2) ? trip.off + 1 : 0;
+    // Parti de hors piste, on est loin du tracé dès le début : seul s'en éloigner compte.
+    trip.apart = Math.min(trip.apart ?? gap, gap);
+    trip.off = gap > Math.max(OFF_ROUTE_M, (position.accuracy ?? 0) * 2, trip.apart + 60) ? trip.off + 1 : 0;
     if (trip.off >= OFF_ROUTE_FIXES) {
       this.replan();
-      this.toast('Vous avez quitté le trajet : le voici recalculé.');
-    } else if (step !== trip.step) {
+      this.toast(this.trip.plan?.steps ? 'Vous avez quitté le trajet : le voici recalculé.' : 'Vous avez quitté le trajet.');
+      return;
+    }
+    if (trip.off) return; // peut-être une position fausse : on n'en tire rien
+    trip.left = left;
+    trip.seconds = timeLeft(steps, step, left);
+    if (step !== trip.step) {
       trip.step = step;
-      trip.open = false; // en route, seule la suite compte
       this.map.setStep(step);
       this.renderTrip();
+    } else {
+      // Les deux textes seulement : redessiner à chaque seconde ferait perdre un appui.
+      const text = remaining(trip);
+      if ($('trip-left')) $('trip-left').textContent = text.step;
+      if ($('trip-all')) $('trip-all').textContent = text.all;
     }
   },
 
@@ -629,6 +703,7 @@ async function boot() {
   });
   window.addEventListener('popstate', () => { if (!history.state?.viewer) $('viewer').close(); });
 
+  document.addEventListener('visibilitychange', () => app.keepAwake()); // perdu à chaque mise en veille
   app.group.addEventListener('change', () => app.onGroup());
   app.geo.addEventListener('position', ({ detail }) => { if (app.map) app.onPosition(detail); });
   app.geo.addEventListener('status', ({ detail }) => {
@@ -637,7 +712,7 @@ async function boot() {
     if (detail.status === 'denied') app.settings.update({ locate: false });
     if (['denied', 'imprecise', 'unsupported', 'error'].includes(detail.status)) app.toast(detail.message);
     if (['groupe', 'aller'].includes(app.tab)) app.renderSheet();
-    if (app.trip && !app.trip.plan) app.renderTrip();
+    if (app.trip && (!app.trip.plan || app.trip.started)) app.renderTrip();
   });
 
   const code = app.settings.get('groupCode');
@@ -710,7 +785,7 @@ async function boot() {
   app.network = new Network(graph, heights && new Int16Array(heights));
   app.onGroup(); // une proposition a pu arriver avant le réseau
   const trip = app.settings.get('trip');
-  if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); }
+  if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); if (trip.started) app.startTrip(); }
   if (app.tab === 'aller') app.renderSheet();
 
   // Les trois panoramas sont prêts avant qu'on ne les demande.

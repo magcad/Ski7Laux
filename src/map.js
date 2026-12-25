@@ -18,10 +18,11 @@ const PHOTO_URL = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSI
   + '&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const ATTRIBUTION = '© IGN — Géoplateforme · Pistes © OpenStreetMap · États © Les 7 Laux';
 
-// Emprise du fond dessiné par tools/build_relief.py : [ouest, sud, est, nord].
-const RELIEF = [5.940, 45.200, 6.110, 45.320];
-const RELIEF_CORNERS = [[RELIEF[0], RELIEF[3]], [RELIEF[2], RELIEF[3]], [RELIEF[2], RELIEF[1]], [RELIEF[0], RELIEF[1]]];
-const PLAN_LAYERS = ['fond-plan', 'routes', 'batiments'];
+// Emprises des deux fonds dessinés par tools/build_relief.py : [ouest, sud, est, nord].
+const CORE = [5.940, 45.200, 6.110, 45.320];
+const AROUND = [5.840, 45.100, 6.210, 45.420];
+const corners = ([west, south, east, north]) => [[west, north], [east, north], [east, south], [west, south]];
+const PLAN_LAYERS = ['fond-alentours', 'fond-plan', 'routes', 'batiments'];
 const PHOTO_LAYERS = ['fond-photo'];
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -44,7 +45,8 @@ function buildStyle(basemap) {
     version: 8,
     sources: {
       photo: { type: 'raster', tiles: [PHOTO_URL], tileSize: 256, maxzoom: 19 },
-      relief: { type: 'image', url: new URL('../data/relief.webp', import.meta.url).href, coordinates: RELIEF_CORNERS },
+      relief: { type: 'image', url: new URL('../data/relief.webp', import.meta.url).href, coordinates: corners(CORE) },
+      around: { type: 'image', url: new URL('../data/alentours.webp', import.meta.url).href, coordinates: corners(AROUND) },
       decor: { type: 'geojson', data: new URL('../data/decor.json', import.meta.url).href },
       domain: { type: 'geojson', data: EMPTY, attribution: ATTRIBUTION },
       accuracy: { type: 'geojson', data: EMPTY },
@@ -54,6 +56,7 @@ function buildStyle(basemap) {
     layers: [
       { id: 'neige', type: 'background', paint: { 'background-color': '#dfe8f0' } },
       { id: 'fond-photo', type: 'raster', source: 'photo', paint: { 'raster-saturation': -0.35 }, layout: shown(true) },
+      { id: 'fond-alentours', type: 'raster', source: 'around', layout: shown(false) },
       { id: 'fond-plan', type: 'raster', source: 'relief', layout: shown(false) },
       {
         id: 'routes', type: 'line', source: 'decor', filter: ['==', ['get', 'kind'], 'road'], minzoom: 11.5,
@@ -158,7 +161,7 @@ export class SkiMap extends EventTarget {
       fitBoundsOptions: { padding: this.#padding() },
       minZoom: 10, maxZoom: 18.5,
       pixelRatio: Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
-      maxBounds: basemap === 'photo' ? null : RELIEF,
+      maxBounds: basemap === 'photo' ? null : AROUND,
       attributionControl: false,
       dragRotate: false, pitchWithRotate: false, touchPitch: false,
     });
@@ -223,6 +226,8 @@ export class SkiMap extends EventTarget {
       let y = Math.min(Math.max(p.y - 16, box.top), box.bottom);
       // En bas à droite il y a les boutons : on s'arrête avant.
       if (y > hgt - inset.tools) box.right -= 56;
+      // En haut à droite, celui des crédits.
+      if (y < inset.top + 44) box.right -= 36;
       const x = Math.min(Math.max(p.x, box.left), box.right);
       // Deux villages du même côté : l'un sous l'autre plutôt que l'un sur l'autre.
       for (const q of placed) {
@@ -388,7 +393,7 @@ export class SkiMap extends EventTarget {
     for (const id of PLAN_LAYERS) this.map.setLayoutProperty(id, 'visibility', photo ? 'none' : 'visible');
     for (const id of PHOTO_LAYERS) this.map.setLayoutProperty(id, 'visibility', photo ? 'visible' : 'none');
     // Au-delà du fond dessiné il n'y a rien à voir : on n'y laisse pas partir la carte.
-    this.map.setMaxBounds(photo ? null : RELIEF);
+    this.map.setMaxBounds(photo ? null : AROUND);
   }
 
   showDomain() {
@@ -417,11 +422,18 @@ export class SkiMap extends EventTarget {
     this.me.getElement().classList.toggle('is-moving', moving);
     if (moving) this.me.setRotation(position.heading);
     this.map.getSource('accuracy').setData(position.accuracy > 12 ? circle(...at, position.accuracy) : EMPTY);
-    if (this.following) this.map.easeTo({ center: at, duration: 600 });
+    // Pas pendant un zoom : la position suivante l'arrêterait à mi-chemin.
+    if (this.following && !this.map.isZooming()) this.map.easeTo({ center: at, duration: 600, offset: this.#offset() });
+  }
+
+  /** Décalage qui met un point au milieu de la partie visible, et non sous le panneau. */
+  #offset() {
+    const inset = this.inset?.();
+    return inset ? [inset.left / 2, (inset.top - inset.bottom) / 2] : [0, 0];
   }
 
   goTo(lon, lat, zoom = 15) {
-    this.map.flyTo({ center: [lon, lat], zoom: Math.max(zoom, this.map.getZoom()), duration: 900 });
+    this.map.flyTo({ center: [lon, lat], zoom: Math.max(zoom, this.map.getZoom()), duration: 900, offset: this.#offset() });
   }
 
   clearPosition() {

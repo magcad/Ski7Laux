@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { closingTime, domainMode, Network, progress } from '../src/route.js';
+import { closingTime, domainMode, Network, progress, timeLeft } from '../src/route.js';
 
 const file = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
 const json = (path) => JSON.parse(file(path));
@@ -100,6 +100,26 @@ test('remontées proches : celles qu’on rejoint sans remonter', () => {
   assert.deepEqual(near(village['Le Pleynet']).slice(0, 2).sort(), ['TSD Aigle', 'TSF Pincerie']);
   // Au pied, Eterlou est tout en haut : invisible tant qu'on n'est pas monté.
   assert.ok(!near(village.Prapoutel).includes('TSF Eterlou'));
+});
+
+test('suivi : le reste diminue jusqu’à zéro', () => {
+  for (const [a, b] of [['Prapoutel', 'Le Pleynet'], ['Le Pleynet', 'Pipay'], ['Pipay', 'Prapoutel']]) {
+    const { steps, time } = go(village[a], village[b]);
+    // La somme des étapes fait bien la durée annoncée.
+    assert.ok(Math.abs(steps.reduce((sum, s) => sum + s.time, 0) - time) < 1, `${a} → ${b}`);
+    let step = 0;
+    let before = Infinity;
+    for (const s of steps) {
+      for (const p of s.line) {
+        const here = progress(steps, p[0], p[1], step);
+        step = here.step;
+        const rest = timeLeft(steps, step, here.left);
+        assert.ok(rest <= before + 45, `${a} → ${b} : ${Math.round(before)} puis ${Math.round(rest)} s`);
+        before = rest;
+      }
+    }
+    assert.ok(before < 30);
+  }
 });
 
 test('suivi : les étapes avancent, une sortie se voit', () => {

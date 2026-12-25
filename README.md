@@ -18,8 +18,10 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
 - **Webcams** : Bouquetins, Grand Cerf et Oursière sur un seul écran, avec l'âge de chaque
   image. Un appui l'ouvre en grand : on glisse pour se déplacer, on pince pour agrandir.
 - **Où aller ?** : les remontées proches, et le trajet étape par étape vers un village, une
-  personne du groupe ou n'importe quel point touché sur la carte. Il suit le GPS et se
-  recalcule si l'on s'en écarte ou si une remontée du trajet ferme.
+  personne du groupe ou n'importe quel point touché sur la carte. **Go** lance le trajet :
+  l'instruction en cours, ce qui reste à parcourir et la suite s'affichent, l'écran reste
+  allumé, et le trajet se recalcule si l'on s'en écarte ou si une remontée ferme.
+  « Arrêter le trajet » y met fin.
 - **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres et peut proposer un
   rendez-vous au pied d'une remontée.
 - Fonctionne hors réseau avec le dernier état connu et les cartes déjà vues.
@@ -37,7 +39,8 @@ data/status.json          états et webcams, réécrit par le workflow
 data/domain.json          tracés des pistes et remontées
 data/network.json         réseau orienté du guidage, avec altitudes
 data/altitudes.bin        grille d'altitudes du domaine
-data/relief.webp          fond de carte d'hiver ; decor.json : routes et bâtiments
+data/relief.webp          fond de carte d'hiver ; alentours.webp : le même, de loin
+data/decor.json           routes et bâtiments
 tools/                    relevé, construction des tracés, serveur local (Python seul)
 test/                     node --test test/
 .github/workflows/        relevé automatique, de novembre à avril

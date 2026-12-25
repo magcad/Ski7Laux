@@ -4,6 +4,7 @@
 import { h, icon } from './dom.js';
 import { initials, memberColor } from './group.js';
 import { chip, levelMark, pill } from './panels.js';
+import { formatDistance } from './geo.js';
 import { formatDuration, LEVEL_ORDER } from './route.js';
 import { LEVELS, levelOf, liftType, shortName } from './status.js';
 
@@ -85,7 +86,7 @@ function meetView(app) {
   return h('div', { class: 'trip__body' },
     h('div', { class: 'etas' }, eta('#ff6a00', 'Vous', plan), eta(memberColor(meet.id), meet.name, meet.plan)),
     meet.told ? h('p', { class: 'hint' }, app.sharing && app.geo.position ? `Rendez-vous transmis à ${meet.name}.` : 'Le rendez-vous partira dès que votre position sera connue.')
-      : h('button', { class: 'btn btn--main', type: 'button', onclick: () => app.tellMeet() },
+      : h('button', { class: 'btn', type: 'button', onclick: () => app.tellMeet() },
         app.sharing ? `Prévenir ${meet.name}` : `Partager ma position et prévenir ${meet.name}`));
 }
 
@@ -112,14 +113,59 @@ const NOTES = {
   theory: 'Trajet indicatif : il ne tient pas compte des fermetures.',
 };
 
+/** Reste à parcourir, en deux textes : l'étape, puis tout le trajet. */
+export function remaining(trip) {
+  const { left, seconds } = trip;
+  if (left == null) return { step: '', all: '' };
+  const at = new Date(Date.now() + seconds * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return { step: `Encore ${formatDistance(left)}`, all: `encore ${formatDuration(seconds)} · arrivée vers ${at}` };
+}
+
+/** Jusqu'où mène l'étape en cours : c'est ce qui se lit sur les panneaux. */
+const arrival = ({ kind, item, to }) => (kind === 'piste' ? `${levelOf(item).label}, jusqu’à ${meters(to)}`
+  : kind === 'lift' ? `jusqu’à ${meters(to)}` : '');
+
+/** Trajet lancé : ce qu'il faut faire maintenant, ce qui vient après, et de quoi arrêter. */
+function runningView(app, goal) {
+  const { to, plan, step, open, meet } = app.trip;
+  const steps = plan?.steps ?? [];
+  const now = steps[step];
+  const next = steps[step + 1];
+  const waiting = app.tripWait();
+  const text = remaining(app.trip);
+  const stepMark = (s) => (s.kind === 'lift' ? icon('lift') : s.kind === 'piste' ? levelMark(s.item) : icon('walk'));
+  return [
+    h('header', { class: 'trip__head' }, h('span', { class: 'row__main' },
+      h('b', {}, meet ? `${goal}, au pied de ${to.label}` : goal),
+      h('small', { id: 'trip-all' }, waiting ? '' : text.all))),
+    waiting ? h('p', { class: 'trip__wait' }, waiting) : null,
+    plan?.problem ? h('div', { class: 'trip__body' }, problemView(app, plan)) : null,
+    now ? h('div', { class: 'now' },
+      h('span', { class: 'now__mark' }, stepMark(now)),
+      h('span', { class: 'row__main' }, h('b', {}, stepText(now).title),
+        h('small', {}, h('strong', { class: 'now__left', id: 'trip-left' }, waiting ? '' : text.step), arrival(now)))) : null,
+    now ? h('p', { class: 'trip__next' }, 'Ensuite : ', next ? stepText(next).title : meet ? `vous retrouvez ${meet.name}` : 'vous êtes arrivé') : null,
+    open ? [
+      h('ol', { class: 'steps' }, steps.map((s, i) => stepRow(s, i, step))),
+      meet?.plan?.steps?.length ? [
+        h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
+        h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1)))] : null,
+    ] : null,
+    h('footer', { class: 'trip__foot' },
+      steps.length > 1 ? h('button', { class: 'btn', type: 'button', 'aria-expanded': String(open), onclick: () => app.toggleTrip() }, open ? 'Réduire' : 'Étapes') : null,
+      h('button', { class: 'btn btn--stop', type: 'button', onclick: () => app.endTrip() }, icon('stop'), 'Arrêter le trajet')),
+  ];
+}
+
 export function tripView(app) {
   const { to, plan, step, open, meet } = app.trip;
   const origin = app.origin();
   const head = (title, detail) => h('header', { class: 'trip__head' },
     h('span', { class: 'row__main' }, h('b', {}, title), h('small', {}, detail)),
-    h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Arrêter le guidage', onclick: () => app.endTrip() }, icon('close')));
+    h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Annuler ce trajet', onclick: () => app.endTrip() }, icon('close')));
 
   const goal = meet ? `Rendez-vous avec ${meet.name}` : `Vers ${to.label}`;
+  if (app.trip.started) return runningView(app, goal);
   if (!plan) {
     return [head(goal, app.locating ? 'Recherche de votre position…' : 'D’où partez-vous ?'), h('div', { class: 'trip__body' }, startChoice(app))];
   }
@@ -129,8 +175,7 @@ export function tripView(app) {
   const lifts = plan.steps.filter((s) => s.kind === 'lift').length;
   const count = `${lifts} remontée${lifts > 1 ? 's' : ''}`;
   const rows = plan.steps.map((s, i) => stepRow(s, i, step));
-  // Avant de partir seulement : en route, on ne propose plus de changer d'avis.
-  const advice = step > 0 && !open ? null : [
+  const advice = [
     NOTES[plan.mode] ? h('p', { class: 'hint' }, NOTES[plan.mode]) : null,
     plan.faster ? h('button', { class: 'btn', type: 'button', onclick: () => app.setLevel(plan.faster.level) },
       `${formatDuration(plan.faster.time)} avec une piste ${LEVELS[plan.faster.level].label.toLowerCase()}`) : null,
@@ -138,8 +183,8 @@ export function tripView(app) {
   return [
     meet ? head(goal, `Au pied de ${to.label}`)
       : head(`${goal} · ${formatDuration(plan.time)}`, `Depuis ${origin?.label ?? 'le départ'} · ${lifts ? count : 'sans remontée'}`),
-    meet && (step === 0 || open || !plan.steps.length) ? meetView(app) : null,
-    h('ol', { class: 'steps' }, open ? rows : rows.slice(step, step + 2)),
+    meet ? meetView(app) : null,
+    h('ol', { class: 'steps' }, open ? rows : rows.slice(0, 2)),
     open && meet?.plan?.steps?.length ? [
       h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
       h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1))),
@@ -148,7 +193,9 @@ export function tripView(app) {
     open ? h('div', { class: 'trip__body' },
       h('p', { class: 'hint' }, 'Pistes acceptées'), levelChoice(app),
       h('p', { class: 'hint' }, 'Départ'), startChoice(app)) : null,
-    h('button', { class: 'trip__more', type: 'button', 'aria-expanded': String(open), onclick: () => app.toggleTrip() },
-      open ? 'Réduire' : plan.steps.length > 2 ? `Voir les ${plan.steps.length} étapes` : 'Options du trajet'),
+    h('footer', { class: 'trip__foot' },
+      h('button', { class: 'btn', type: 'button', 'aria-expanded': String(open), onclick: () => app.toggleTrip() },
+        open ? 'Réduire' : plan.steps.length > 2 ? `Les ${plan.steps.length} étapes` : 'Options'),
+      plan.steps.length ? h('button', { class: 'btn btn--main btn--start', type: 'button', onclick: () => app.startTrip() }, icon('go'), 'Go') : null),
   ];
 }
