@@ -302,6 +302,43 @@ export class Network {
     return blocked.length ? { problem: 'closed', blocked } : { problem: 'late' };
   }
 
+  /**
+   * Rendez-vous : la remontée au pied de laquelle deux personnes sont réunies au plus tôt.
+   * C'est l'arrivée de la DERNIÈRE qui compte ; à égalité, le moins de chemin au total.
+   * Chacune garde sa propre limite de difficulté, sauf si l'autre est déjà quelque part d'où
+   * l'on ne redescend que par plus dur : il lui faudra bien en partir.
+   * Renvoie { lift, theirLevel } ou { problem } :
+   *   'far-start' / 'far-them'  l'une des deux est loin des pistes ;
+   *   'level'  il suffirait que `me` accepte une piste plus difficile (`needs`) ;
+   *   'apart'  aucune remontée ouverte ne convient aux deux.
+   */
+  meet({ me, them, byId, maxLevel, theirLevel = maxLevel, now = Date.now() }) {
+    if (!me.lifts && this.gap(me.lon, me.lat) > FAR_M) return { problem: 'far-start' };
+    if (this.gap(them.lon, them.lat) > FAR_M) return { problem: 'far-them' };
+    const mode = domainMode(byId);
+    const reach = (from, level) => this.#explore(from, { byId, mode, maxLevel: level, now });
+    let their = LEVEL_ORDER.indexOf(theirLevel);
+    let theirs = reach(them, their);
+    const stuck = () => ![...this.lifts].some(([id, e]) => theirs[e.a] && usable(byId.get(id), mode));
+    while (stuck() && their < LEVEL_ORDER.length - 1) theirs = reach(them, their += 1);
+    const mine = LEVEL_ORDER.indexOf(maxLevel);
+    for (let level = mine; level < LEVEL_ORDER.length; level += 1) {
+      const own = reach(me, level);
+      let best = null;
+      for (const [id, edge] of this.lifts) {
+        const [a, b] = [own[edge.a]?.time, theirs[edge.a]?.time];
+        const item = byId.get(id);
+        if (a === undefined || b === undefined || !usable(item, mode)) continue;
+        const last = Math.max(a, b);
+        if (mode === 'live' && now + last * 1000 > closingTime(item, now)) continue;
+        const score = last + 0.2 * (a + b);
+        if (score < (best?.score ?? Infinity)) best = { score, id };
+      }
+      if (best) return level === mine ? { lift: best.id, theirLevel: LEVEL_ORDER[their] } : { problem: 'level', needs: LEVEL_ORDER[level] };
+    }
+    return { problem: 'apart' };
+  }
+
   /** Tronçons → étapes qu'on peut dire à voix haute. */
   #steps(legs, byId) {
     const steps = [];

@@ -2,11 +2,11 @@
 
 import { $, h, icon } from './dom.js';
 import { distanceMeters, Geolocator } from './geo.js';
-import { formatCode, Group, newCode, parseCode } from './group.js';
+import { formatCode, Group, memberColor, newCode, parseCode } from './group.js';
 import { goPanel, tripView } from './guide.js';
 import { SkiMap } from './map.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
-import { Network, progress, REACH_M } from './route.js';
+import { domainMode, Network, progress, REACH_M } from './route.js';
 import { Settings, today } from './settings.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
@@ -16,6 +16,7 @@ const MEMBER_OLD_MIN = 10;
 const OFF_ROUTE_M = 90;      // écart au tracé qui compte comme une sortie
 const OFF_ROUTE_FIXES = 4;   // … s'il dure : une position isolée peut être fausse
 const ARRIVED_M = 35;
+const MEET_VALID_MIN = 45;   // une proposition plus ancienne n'a plus de sens
 
 const TABS = {
   remontees: { title: 'Remontées', render: () => listPanel(app, 'lifts') },
@@ -30,6 +31,7 @@ const app = {
   filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null } },
   tab: 'carte', invite: null, selected: null, toastTimer: null,
   network: null, viewer: null, measure() {},
+  told: null,     // dernier rendez-vous envoyé
   from: null,     // départ choisi à la main ; `null` : le GPS
   trip: null,     // { to, plan, step, open, anyway, off }
   picking: false, // le prochain appui sur la carte désigne le départ
@@ -156,7 +158,7 @@ const app = {
 
   /** Épingle d'arrivée ; inutile là où un village, une remontée ou un visage la marque déjà. */
   pinGoal(place) {
-    const marked = !place || place.lon == null || place.lifts || place.member;
+    const marked = !place || place.lon == null || (place.lifts && !this.trip?.meet) || place.member;
     this.map?.setPin('to', marked ? null : place);
   },
 
@@ -185,6 +187,9 @@ const app = {
       head = [
         item.kind === 'lifts' ? icon('lift') : levelMark(item), main(item.name, detailText(item)), pill(item)];
       if (item.message) head[1].append(h('small', { class: 'row__msg' }, item.message));
+    } else if (place.invite) {
+      const lift = this.status.byId.get(place.invite);
+      head = [icon('group'), main(`${place.label} propose un rendez-vous`, lift ? `Au pied de ${shortName(lift)}` : null)];
     } else if (place.village) head = [icon('home'), main(place.label, `Village · ${this.config.villages.find((v) => v.name === place.label).altitude} m`)];
     else if (place.member) {
       const m = this.group.members.get(place.member);
@@ -197,7 +202,18 @@ const app = {
         altitude === null ? null : `${Math.round(altitude)} m d’altitude`)];
     }
     card.replaceChildren(h('div', { class: 'card__row' }, ...head, close),
-      reachable ? h('button', { class: 'btn btn--main btn--go', type: 'button', onclick: () => this.goTo(place) }, icon('go'), place.member ? `Rejoindre ${place.label}` : 'Y aller') : '');
+      ...this.cardActions(place, reachable));
+  },
+
+  cardActions(place, reachable) {
+    const button = (label, onclick, main = true) => h('button', { class: `btn btn--go${main ? ' btn--main' : ''}`, type: 'button', onclick }, main ? icon(place.member ? 'group' : 'go') : null, label);
+    if (place.invite) return [button('Accepter', () => this.meetWith(place.member, place.invite))];
+    if (!reachable) return [];
+    if (!place.member) return [button('Y aller', () => this.goTo(place))];
+    return [
+      button('Se retrouver à une remontée', () => this.meetWith(place.member)),
+      button('Aller jusqu’à sa position', () => this.goTo(place), false),
+    ];
   },
 
   // ------------------------------------------------------------------ guidage
@@ -211,14 +227,90 @@ const app = {
     return p && this.geo.status === 'active' ? { lon: p.lon, lat: p.lat, label: 'votre position' } : null;
   },
 
-  goTo(to) {
+  goTo(to, meet = null) {
     if (!to || !this.network) { this.toast('Le guidage n’est pas encore chargé.'); return; }
-    this.trip = { to, plan: null, step: 0, open: false, anyway: false, off: 0 };
+    this.trip = { to, plan: null, step: 0, open: false, anyway: false, off: 0, meet };
+    if (!meet) this.forgetMeet();
     this.selected = null;
     this.map.select(null);
     this.toMap();
     if (!this.origin()) this.locate({ quiet: true });
     this.replan({ fit: true });
+  },
+
+  // ------------------------------------------------------------------ rendez-vous
+
+  /** Se retrouver avec un membre du groupe. `lift` : remontée déjà convenue. */
+  meetWith(id, lift = null) {
+    const m = this.group.members.get(id);
+    if (!m || !this.network) { this.toast('Cette personne ne partage plus sa position.'); return; }
+    this.goTo({ label: m.name, member: id }, { id, name: m.name, lift, agreed: Boolean(lift), told: false, plan: null, at: m.t });
+    if (lift) this.tellMeet();
+  },
+
+  planMeet(from) {
+    const { trip } = this;
+    const { meet } = trip;
+    const m = this.group.members.get(meet.id);
+    const maxLevel = this.settings.get('maxLevel');
+    const { byId } = this.status;
+    if (!m) { trip.plan = { problem: 'gone' }; return; }
+    if (!meet.lift) {
+      const found = this.network.meet({ me: from, them: m, byId, maxLevel, theirLevel: m.level ?? maxLevel });
+      if (found.problem) { trip.plan = found; meet.plan = null; return; }
+      meet.lift = found.lift;
+    }
+    // Une fois choisi, le lieu ne bouge plus : on ne déplace pas un rendez-vous donné.
+    trip.to = this.itemPlace(byId.get(meet.lift));
+    trip.plan = this.network.plan({ from, to: trip.to, byId, maxLevel, anyway: trip.anyway });
+    this.planOther(m);
+  },
+
+  planOther(m) {
+    const { trip } = this;
+    trip.meet.at = m.t;
+    const plan = (maxLevel) => this.network.plan({ from: { lon: m.lon, lat: m.lat }, to: trip.to, byId: this.status.byId, maxLevel });
+    const usual = plan(m.level ?? this.settings.get('maxLevel'));
+    // Son téléphone lui demandera s'il accepte ce niveau ; ici on montre le chemin possible.
+    trip.meet.plan = usual.needs ? plan(usual.needs) : usual;
+  },
+
+  /** Envoie le rendez-vous avec la position : il n'existe pas d'autre canal vers le groupe. */
+  tellMeet() {
+    const { meet } = this.trip;
+    if (!meet.lift) return;
+    meet.told = true;
+    this.group.announce({ meet: { to: meet.id, lift: meet.lift, t: Date.now() } });
+    if (this.sharing) { if (this.geo.position) this.group.share(this.geo.position, this.settings.get('memberName')); } else this.setSharing(true);
+    this.renderTrip();
+  },
+
+  /** Propositions reçues, et nouvelles de la personne qu'on rejoint. */
+  followMeet() {
+    const { trip } = this;
+    const mine = this.settings.get('memberId');
+    for (const m of this.group.members.values()) {
+      if (m.meet?.to !== mine || ageMinutes(m.meet.t) > MEET_VALID_MIN || !this.status.byId.has(m.meet.lift)) continue;
+      const key = `${m.id}:${m.meet.t}`;
+      const seen = this.settings.get('seenMeets');
+      if (seen.includes(key)) continue;
+      this.settings.update({ seenMeets: [...seen.slice(-9), key] });
+      const name = shortName(this.status.byId.get(m.meet.lift));
+      if (trip?.meet?.id === m.id && trip.meet.lift === m.meet.lift) {
+        this.toast(`${m.name} est d’accord : rendez-vous au pied de ${name}.`);
+      } else {
+        this.toast(`${m.name} vous propose un rendez-vous au pied de ${name}.`);
+        this.toMap();
+        setTimeout(() => this.select({ label: m.name, member: m.id, invite: m.meet.lift }));
+      }
+    }
+    const m = trip?.meet && this.group.members.get(trip.meet.id);
+    if (m && trip.meet.lift && m.t !== trip.meet.at) { this.planOther(m); this.drawOther(); this.renderTrip(); }
+  },
+
+  drawOther() {
+    const meet = this.trip?.meet;
+    this.map.setOther(meet?.plan?.steps ?? [], meet ? memberColor(meet.id) : '');
   },
 
   saveTrip() {
@@ -234,19 +326,30 @@ const app = {
       const from = this.origin();
       trip.step = 0;
       trip.off = 0;
-      trip.plan = from && this.network.plan({ from, to: trip.to, byId: this.status.byId, maxLevel: this.settings.get('maxLevel'), anyway: trip.anyway });
+      if (from && trip.meet) this.planMeet(from);
+      else trip.plan = from && this.network.plan({ from, to: trip.to, byId: this.status.byId, maxLevel: this.settings.get('maxLevel'), anyway: trip.anyway });
     }
     const steps = trip?.plan?.steps ?? [];
+    const also = (trip?.meet?.plan?.steps ?? []).flatMap((s) => s.line);
+    this.drawOther();
     this.saveTrip();
     this.pinGoal(trip?.to);
     this.map.setPin('from', trip && this.from && !this.from.lifts ? this.from : null);
     this.renderCard();
     // Après le rendu : la vue se cadre au-dessus du panneau, dont la hauteur vient de changer.
-    requestAnimationFrame(() => { this.measure(); this.map.setRoute(steps, { fit }); });
+    requestAnimationFrame(() => { this.measure(); this.map.setRoute(steps, { fit, also }); });
+  },
+
+  /** Le groupe n'a pas à garder un rendez-vous abandonné ou terminé. */
+  forgetMeet() {
+    if (!this.group.note.meet) return;
+    this.group.announce({ meet: null });
+    if (this.sharing && this.geo.position) this.group.share(this.geo.position, this.settings.get('memberName'));
   },
 
   endTrip() {
     this.trip = null;
+    this.forgetMeet();
     this.from = null;
     this.picking = false;
     this.replan();
@@ -255,6 +358,7 @@ const app = {
   setStart(place) {
     this.from = place;
     this.picking = false;
+    this.freeMeet();
     if (this.trip) { this.toMap(); this.replan({ fit: true }); }
     if (this.tab === 'aller') this.renderSheet();
   },
@@ -273,8 +377,16 @@ const app = {
 
   setLevel(level) {
     this.settings.update({ maxLevel: level });
+    this.group.announce({ level });
+    this.freeMeet();
     if (this.trip) this.replan({ fit: true });
     if (this.tab === 'aller') this.renderSheet();
+  },
+
+  /** Rouvre le choix du lieu, tant que l'autre n'en a pas été averti. */
+  freeMeet() {
+    const meet = this.trip?.meet;
+    if (meet && !meet.told && !meet.agreed) meet.lift = null;
   },
 
   planAnyway() { this.trip.anyway = true; this.replan({ fit: true }); },
@@ -320,6 +432,13 @@ const app = {
   checkTripStatus() {
     const { trip } = this;
     if (!trip?.plan || trip.anyway || !this.status.data) return;
+    const spot = trip.meet?.lift && this.status.byId.get(trip.meet.lift)?.status;
+    if (['CLOSED', 'STOPPED', 'DELAYED'].includes(spot) && domainMode(this.status.byId) === 'live') {
+      this.toast(`${trip.to.label} n’est plus ouvert : nouveau lieu de rendez-vous.`);
+      Object.assign(trip.meet, { lift: null, told: false, agreed: false });
+      this.replan({ fit: true });
+      return;
+    }
     if (trip.plan.problem) { this.replan(); return; }
     const ahead = trip.plan.steps.slice(trip.step);
     const changed = ahead.find((s) => s.id && this.status.byId.get(s.id)?.status !== s.item.status);
@@ -351,7 +470,12 @@ const app = {
     }
     this.centerOnFix = !quiet;
     this.settings.update({ locate: true });
-    if (this.geo.status === 'denied' || this.geo.status === 'error') this.geo.stop();
+    this.startGps();
+  },
+
+  /** Relance aussi un GPS refusé ou en panne : la personne vient peut-être de l'autoriser. */
+  startGps() {
+    if (['denied', 'error'].includes(this.geo.status)) this.geo.stop();
     this.geo.start();
   },
 
@@ -409,7 +533,7 @@ const app = {
     this.settings.update({ sharingDay: on ? today() : null });
     this.group.sharing = on;
     if (on) {
-      this.geo.start();
+      this.startGps();
       if (this.geo.position) this.group.share(this.geo.position, this.settings.get('memberName'));
     } else this.group.stopSharing();
     this.onGroup();
@@ -449,6 +573,7 @@ const app = {
   },
 
   onGroup() {
+    if (this.map && this.network) this.followMeet();
     this.map?.setMembers(this.group.members, (m) => ageMinutes(m.t) > MEMBER_OLD_MIN);
     this.renderLive();
     if (this.tab === 'groupe') this.renderSheet();
@@ -485,6 +610,7 @@ async function boot() {
   app.config = await json('config/app.json');
   app.status = new StatusSource(app.config.status);
   app.group = new Group(app.config.group, distanceMeters);
+  app.group.announce({ level: app.settings.get('maxLevel') });
 
   // Les listes et les webcams d'abord : elles doivent s'ouvrir même si la carte tarde.
   app.status.addEventListener('change', () => app.onStatus());
@@ -582,6 +708,7 @@ async function boot() {
 
   const [graph, heights] = await network;
   app.network = new Network(graph, heights && new Int16Array(heights));
+  app.onGroup(); // une proposition a pu arriver avant le réseau
   const trip = app.settings.get('trip');
   if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); }
   if (app.tab === 'aller') app.renderSheet();

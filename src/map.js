@@ -49,6 +49,7 @@ function buildStyle(basemap) {
       domain: { type: 'geojson', data: EMPTY, attribution: ATTRIBUTION },
       accuracy: { type: 'geojson', data: EMPTY },
       route: { type: 'geojson', data: EMPTY },
+      other: { type: 'geojson', data: EMPTY },
     },
     layers: [
       { id: 'neige', type: 'background', paint: { 'background-color': '#dfe8f0' } },
@@ -92,6 +93,9 @@ function buildStyle(basemap) {
       },
       // Bande invisible et large : une piste fait quatre pixels, un doigt en fait quarante.
       lines('touche', ['has', 'id'], { 'line-color': '#000', 'line-opacity': 0, 'line-width': 26 }),
+      // Rendez-vous : le trajet de l'autre, sous le sien et dans la couleur de sa pastille.
+      { ...route('autre-bord', ['literal', true], { 'line-color': '#ffffff', 'line-width': width(8.5) }), source: 'other' },
+      { ...route('autre', ['literal', true], { 'line-color': ['get', 'color'], 'line-width': width(5) }), source: 'other' },
       // Trajet : par-dessus tout, dans une couleur qu'aucune piste ne porte.
       route('trajet-bord', ['!', ['get', 'done']], { 'line-color': '#ffffff', 'line-width': width(9.5) }),
       route('trajet-fait', ['get', 'done'], { 'line-color': '#8b97a1', 'line-width': width(4), 'line-opacity': 0.7 }),
@@ -316,8 +320,20 @@ export class SkiMap extends EventTarget {
     });
   }
 
-  /** Trace le trajet, une pastille numérotée au départ de chaque étape. */
-  async setRoute(steps, { fit = false } = {}) {
+  /** Trajet de l'autre personne, lors d'un rendez-vous. */
+  async setOther(steps, color) {
+    await this.ready;
+    this.map.getSource('other').setData({
+      type: 'FeatureCollection',
+      features: steps.flatMap((s) => [s.approach, s.line, s.tail]).filter(Boolean).map((line) => ({
+        type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: line.map((p) => p.slice(0, 2)) },
+      })),
+    });
+  }
+
+  /** Trace le trajet, une pastille numérotée au départ de chaque étape. `also` : points à
+   *  garder dans le cadre en plus du trajet. */
+  async setRoute(steps, { fit = false, also = [] } = {}) {
     await this.ready;
     if (!this.map.hasImage('fleche')) this.#arrowImage();
     if (steps !== this.steps) {
@@ -327,10 +343,11 @@ export class SkiMap extends EventTarget {
         s.marker = new Marker({ element: el('span', 'stepmark', String(i + 1)) }).setLngLat(s.line[0].slice(0, 2)).addTo(this.map);
       });
     }
-    this.container.classList.toggle('is-guiding', steps.length > 0);
-    for (const [layer, normal] of Object.entries(DIMMED)) this.map.setPaintProperty(layer, 'line-opacity', steps.length ? normal * 0.4 : normal);
+    this.container.classList.toggle('is-guiding', steps.length + also.length > 0);
+    for (const [layer, normal] of Object.entries(DIMMED)) this.map.setPaintProperty(layer, 'line-opacity', steps.length + also.length ? normal * 0.4 : normal);
     this.setStep(0);
-    if (fit && steps.length) this.#frame(steps.flatMap((s) => s.line));
+    const points = [...steps.flatMap((s) => s.line), ...also];
+    if (fit && points.length) this.#frame(points);
   }
 
   /** Les étapes déjà faites passent en gris. */

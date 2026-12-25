@@ -20,7 +20,8 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
 - **Où aller ?** : les remontées proches, et le trajet étape par étape vers un village, une
   personne du groupe ou n'importe quel point touché sur la carte. Il suit le GPS et se
   recalcule si l'on s'en écarte ou si une remontée du trajet ferme.
-- **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres.
+- **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres et peut proposer un
+  rendez-vous au pied d'une remontée.
 - Fonctionne hors réseau avec le dernier état connu et les cartes déjà vues.
 
 ## Structure
@@ -77,6 +78,14 @@ altitude IGN. Un lieu proche mais plus haut n'est proposé que par la remontée 
 - Les durées sont des **estimations** : vitesse d'un skieur tranquille, quatre minutes par
   remontée pour l'attente. Elles ignorent l'affluence réelle.
 - Les raccords entre pistes sont déduits d'OpenStreetMap et du relief, pas relevés sur place.
+
+### Se retrouver
+
+Depuis la fiche d'une personne du groupe, « Se retrouver à une remontée » cherche celle au pied
+de laquelle vous serez **réunis au plus tôt** : c'est l'arrivée du dernier qui compte. Les deux
+trajets s'affichent, et la proposition arrive sur l'autre téléphone, qui peut l'accepter. Elle
+voyage avec la position, chiffrée de la même façon : il faut donc partager la sienne, et
+l'autre ne la voit qu'avec l'application ouverte.
 
 ## Positions du groupe
 

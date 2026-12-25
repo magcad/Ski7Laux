@@ -97,7 +97,17 @@ export function cleanMember(id, raw, now = Date.now()) {
     alt: Number.isFinite(raw.alt) ? raw.alt : null,
     acc: Number.isFinite(raw.acc) ? raw.acc : null,
     t: Math.min(raw.t, now), // une horloge en avance ne doit pas figer la position
+    // Date d'envoi : un rendez-vous peut partir alors que la position n'a pas changé.
+    n: Math.min(Number.isFinite(raw.n) ? raw.n : raw.t, now),
+    level: ['GREEN', 'BLUE', 'RED', 'BLACK'].includes(raw.level) ? raw.level : null,
+    meet: cleanMeet(raw.meet, now),
   };
+}
+
+/** Rendez-vous proposé : à qui, au pied de quelle remontée, quand. */
+function cleanMeet(raw, now) {
+  if (!raw || typeof raw.to !== 'string' || typeof raw.lift !== 'string' || !Number.isFinite(raw.t)) return null;
+  return { to: raw.to.slice(0, 64), lift: raw.lift.slice(0, 16), t: Math.min(raw.t, now) };
 }
 
 const MIN_GAP_MS = 10000;    // pas plus d'un envoi toutes les 10 s
@@ -115,6 +125,7 @@ export class Group extends EventTarget {
     this.session = 0;
     this.last = null;
     this.sharing = false;
+    this.note = {}; // joint à la position : { level, meet }
     this.gone = new Map(); // membre parti → horodatage de sa dernière position connue
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) this.links.forEach((l) => l.wake());
@@ -160,6 +171,12 @@ export class Group extends EventTarget {
     this.#changed();
   }
 
+  /** Change ce qui accompagne la position ; le prochain envoi part sans attendre. */
+  announce(note) {
+    Object.assign(this.note, note);
+    this.last = null;
+  }
+
   /** Diffuse la position si elle a assez bougé, ou si la précédente date. */
   async share(position, name, now = Date.now()) {
     if (!this.active || !this.sharing) return;
@@ -178,6 +195,8 @@ export class Group extends EventTarget {
       alt: position.altitude == null ? null : Math.round(position.altitude),
       acc: position.accuracy == null ? null : Math.round(position.accuracy),
       t: position.timestamp,
+      n: now,
+      ...this.note,
     });
     // Partage coupé pendant le chiffrement : ne surtout pas republier derrière l'effacement.
     if (session !== this.session || this.last !== mark) return;
@@ -204,7 +223,7 @@ export class Group extends EventTarget {
     if (!payload.length) {
       // Retenir la date de départ : le second relais peut encore servir l'ancienne position.
       const known = this.members.get(id);
-      if (known) { this.gone.set(id, known.t); this.members.delete(id); this.#changed(); }
+      if (known) { this.gone.set(id, known.n); this.members.delete(id); this.#changed(); }
       return;
     }
     let member;
@@ -212,7 +231,7 @@ export class Group extends EventTarget {
       member = cleanMember(id, await unseal(this.key, id, payload));
     } catch { return; } // pas de notre groupe, ou altéré
     if (!member || session !== this.session) return;
-    if ((this.members.get(id)?.t ?? this.gone.get(id) ?? 0) >= member.t) return;
+    if ((this.members.get(id)?.n ?? this.gone.get(id) ?? 0) >= member.n) return;
     if (Date.now() - member.t > this.expiry * 1000) return;
     this.members.set(id, member);
     this.#changed();

@@ -45,8 +45,8 @@ export function goPanel(app) {
       origin && near.length ? h('p', { class: 'hint' }, 'Changer de départ') : null,
       startChoice(app)),
     members.length ? h('section', { class: 'sector' },
-      h('h2', {}, 'Rejoindre quelqu’un'),
-      h('ul', { class: 'rows' }, members.map((m) => h('li', {}, h('button', { class: 'row', type: 'button', onclick: () => app.goTo(app.memberPlace(m)) },
+      h('h2', {}, 'Se retrouver avec'),
+      h('ul', { class: 'rows' }, members.map((m) => h('li', {}, h('button', { class: 'row', type: 'button', onclick: () => app.meetWith(m.id) },
         h('i', { class: 'avatar', style: { '--c': memberColor(m.id) }, 'aria-hidden': 'true' }, initials(m.name)),
         h('span', { class: 'row__main' }, h('b', {}, m.name), h('small', {}, app.memberText(m)))))))) : null,
     h('section', { class: 'sector' },
@@ -77,6 +77,18 @@ function stepRow(step, i, current) {
     h('span', { class: 'row__main' }, h('b', {}, title), h('small', {}, detail)));
 }
 
+/** Rendez-vous : combien de temps pour chacun, et l'envoi de la proposition. */
+function meetView(app) {
+  const { plan, meet } = app.trip;
+  const eta = (color, name, p) => h('span', { class: 'eta' }, h('i', { style: { '--c': color } }), h('span', {}, name),
+    h('b', {}, !p || p.problem ? '—' : p.steps.length ? formatDuration(p.time) : 'sur place'));
+  return h('div', { class: 'trip__body' },
+    h('div', { class: 'etas' }, eta('#ff6a00', 'Vous', plan), eta(memberColor(meet.id), meet.name, meet.plan)),
+    meet.told ? h('p', { class: 'hint' }, app.sharing && app.geo.position ? `Rendez-vous transmis à ${meet.name}.` : 'Le rendez-vous partira dès que votre position sera connue.')
+      : h('button', { class: 'btn btn--main', type: 'button', onclick: () => app.tellMeet() },
+        app.sharing ? `Prévenir ${meet.name}` : `Partager ma position et prévenir ${meet.name}`));
+}
+
 function problemView(app, plan) {
   const level = plan.needs && LEVELS[plan.needs].label.toLowerCase();
   const anyway = h('button', { class: 'btn', type: 'button', onclick: () => app.planAnyway() }, 'Voir le trajet quand même');
@@ -88,6 +100,9 @@ function problemView(app, plan) {
       h('button', { class: 'btn btn--main', type: 'button', onclick: () => app.setLevel(plan.needs) }, `Accepter les pistes ${level}s`)];
     case 'closed': return [h('p', {}, `Fermé en ce moment : ${plan.blocked.map(shortName).join(', ')}.`), anyway];
     case 'late': return [h('p', {}, 'Trop tard : une remontée du trajet aura fermé avant votre arrivée.'), anyway];
+    case 'far-them': return [h('p', {}, `${app.trip.meet.name} est trop loin des pistes pour un rendez-vous.`)];
+    case 'gone': return [h('p', {}, `${app.trip.meet.name} ne partage plus sa position.`)];
+    case 'apart': return [h('p', {}, `Aucune remontée ouverte n’est accessible à la fois pour vous et pour ${app.trip.meet.name}.`)];
     default: return [h('p', {}, 'Aucune piste balisée n’y mène.')];
   }
 }
@@ -98,17 +113,18 @@ const NOTES = {
 };
 
 export function tripView(app) {
-  const { to, plan, step, open } = app.trip;
+  const { to, plan, step, open, meet } = app.trip;
   const origin = app.origin();
   const head = (title, detail) => h('header', { class: 'trip__head' },
     h('span', { class: 'row__main' }, h('b', {}, title), h('small', {}, detail)),
     h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Arrêter le guidage', onclick: () => app.endTrip() }, icon('close')));
 
+  const goal = meet ? `Rendez-vous avec ${meet.name}` : `Vers ${to.label}`;
   if (!plan) {
-    return [head(`Vers ${to.label}`, app.locating ? 'Recherche de votre position…' : 'D’où partez-vous ?'), h('div', { class: 'trip__body' }, startChoice(app))];
+    return [head(goal, app.locating ? 'Recherche de votre position…' : 'D’où partez-vous ?'), h('div', { class: 'trip__body' }, startChoice(app))];
   }
-  if (plan.problem) return [head(`Vers ${to.label}`, origin ? `Depuis ${origin.label}` : ''), h('div', { class: 'trip__body' }, problemView(app, plan))];
-  if (!plan.steps.length) return [head(`Vers ${to.label}`, 'Vous y êtes déjà.')];
+  if (plan.problem) return [head(goal, meet?.lift ? `Au pied de ${to.label}` : origin ? `Depuis ${origin.label}` : ''), h('div', { class: 'trip__body' }, problemView(app, plan))];
+  if (!plan.steps.length && !meet) return [head(goal, 'Vous y êtes déjà.')];
 
   const lifts = plan.steps.filter((s) => s.kind === 'lift').length;
   const count = `${lifts} remontée${lifts > 1 ? 's' : ''}`;
@@ -120,8 +136,14 @@ export function tripView(app) {
       `${formatDuration(plan.faster.time)} avec une piste ${LEVELS[plan.faster.level].label.toLowerCase()}`) : null,
   ].filter(Boolean);
   return [
-    head(`Vers ${to.label} · ${formatDuration(plan.time)}`, `Depuis ${origin?.label ?? 'le départ'} · ${lifts ? count : 'sans remontée'}`),
+    meet ? head(goal, `Au pied de ${to.label}`)
+      : head(`${goal} · ${formatDuration(plan.time)}`, `Depuis ${origin?.label ?? 'le départ'} · ${lifts ? count : 'sans remontée'}`),
+    meet && (step === 0 || open || !plan.steps.length) ? meetView(app) : null,
     h('ol', { class: 'steps' }, open ? rows : rows.slice(step, step + 2)),
+    open && meet?.plan?.steps?.length ? [
+      h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
+      h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1))),
+    ] : null,
     advice?.length ? h('div', { class: 'trip__body' }, advice) : null,
     open ? h('div', { class: 'trip__body' },
       h('p', { class: 'hint' }, 'Pistes acceptées'), levelChoice(app),

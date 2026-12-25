@@ -113,3 +113,43 @@ test('suivi : les étapes avancent, une sortie se voit', () => {
   }
   assert.ok(progress(steps, 6.0324, 45.2446, 0).gap > 300);
 });
+
+test('rendez-vous : la remontée qui réunit les deux au plus tôt', () => {
+  const byId = bulletin();
+  const top = (name) => { const [lon, lat] = net.lifts.get(id(name)).line.at(-1); return { lon, lat }; };
+  const pairs = [['TSD Bouquetins', 'TSD Aigle'], ['TSD Gypaète', 'TSF Pincerie'], ['TSDC Grand Cerf', 'TSD Chamois']];
+  for (const [a, b] of pairs) {
+    const [me, them] = [top(a), top(b)];
+    const { lift } = net.meet({ me, them, byId, maxLevel: 'RED', now: at(11) });
+    const time = (from, to) => { const p = go(from, { lifts: [to] }); return p.problem ? Infinity : p.time; };
+    const both = (to) => Math.max(time(me, to), time(them, to));
+    assert.ok(Number.isFinite(both(lift)), `${a} / ${b}`);
+    // Aucune autre remontée ne les réunirait nettement plus tôt.
+    for (const other of net.lifts.keys()) assert.ok(both(other) > both(lift) - 300, `${a} / ${b} : ${byId.get(other).name}`);
+    // Et le même lieu, quel que soit celui des deux qui demande.
+    assert.equal(net.meet({ me: them, them: me, byId, maxLevel: 'RED', now: at(11) }).lift, lift);
+  }
+});
+
+test('rendez-vous : quelqu’un en haut d’un secteur rouge peut en redescendre', () => {
+  const [lon, lat] = net.lifts.get(id('TSD Gypaète')).line.at(-1);
+  const foot = { lon: 5.9962, lat: 45.2563 };
+  const byId = bulletin();
+  const found = net.meet({ me: foot, them: { lon, lat }, byId, maxLevel: 'BLUE', now: at(11) });
+  assert.ok(found.lift);
+  assert.equal(found.theirLevel, 'RED');
+  // Pour soi, en revanche, on demande avant de dépasser la limite choisie.
+  assert.deepEqual(net.meet({ me: { lon, lat }, them: foot, byId, maxLevel: 'BLUE', now: at(11) }), { problem: 'level', needs: 'RED' });
+});
+
+test('rendez-vous : fermetures, niveaux de chacun, personne au loin', () => {
+  const place = (name) => { const [lon, lat] = json('config/app.json').villages.filter((v) => v.name === name).map((v) => [v.lon, v.lat])[0]; return { lon, lat }; };
+  const [me, them] = [place('Prapoutel'), place('Prapoutel')];
+  const near = net.meet({ me, them, byId: bulletin(), maxLevel: 'BLUE', now: at(11) }).lift;
+  const other = net.meet({ me, them, byId: bulletin([near]), maxLevel: 'BLUE', now: at(11) }).lift;
+  assert.notEqual(other, near);
+  assert.equal(net.meet({ me, them: { lon: 5.72, lat: 45.19 }, byId: bulletin(), maxLevel: 'RED' }).problem, 'far-them');
+  const lifts = items.filter((i) => i.kind === 'lifts').map((i) => i.id);
+  const shut = net.meet({ me, them: place('Le Pleynet'), byId: bulletin(lifts.slice(1)), maxLevel: 'RED', now: at(11) });
+  assert.ok(shut.problem === 'apart' || shut.lift === lifts[0]);
+});

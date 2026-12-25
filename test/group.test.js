@@ -111,3 +111,23 @@ test('un relais en panne ne gêne pas, et l’effacement le rattrape', async () 
   assert.equal(retained.size, 0);
   lea.leave();
 });
+
+test('rendez-vous : proposé sans avoir bougé, reçu, puis retiré', async () => {
+  const code = newCode();
+  const [lea, tom] = [await make(code, 'lea', true), await make(code, 'tom', true)];
+  const here = at(6.01);
+  lea.announce({ level: 'RED' });
+  await lea.share(here, 'Léa');
+  await settle();
+  assert.equal(tom.members.get('lea').level, 'RED');
+  assert.equal(tom.members.get('lea').meet, null);
+  lea.announce({ meet: { to: 'tom', lift: '1556', t: Date.now() } });
+  await lea.share(here, 'Léa'); // même position, même horodatage
+  await settle();
+  assert.deepEqual([tom.members.get('lea').meet.to, tom.members.get('lea').meet.lift], ['tom', '1556']);
+  lea.announce({ meet: null });
+  await lea.share(here, 'Léa');
+  await settle();
+  assert.equal(tom.members.get('lea').meet, null);
+  [lea, tom].forEach((g) => g.leave());
+});
