@@ -1,4 +1,4 @@
-// Géolocalisation : suivi continu, filtrage, cap et vitesse.
+// Géolocalisation : réveils espacés ou suivi continu, filtrage, cap et vitesse.
 //
 // Le GPS d'un téléphone bruite fortement à basse vitesse : le cap renvoyé par
 // l'appareil est souvent nul ou absent skieur à l'arrêt. On le recalcule alors depuis le
@@ -14,65 +14,106 @@ const COARSE_ACCURACY_M = 300;
 const HEADING_MIN_SPEED_MS = 0.7; // ~2,5 km/h
 const SMOOTHING = 0.35;
 
+const GOOD_ACCURACY_M = 20;       // assez bon pour rendormir le GPS sans attendre mieux
+const SETTLE_MS = 6000;           // … ou ce qu'on laisse au signal pour s'affiner
+const STALL_MS = 20000;
+const STILL_MS = 60000;
+
 export class Geolocator extends EventTarget {
   constructor() {
     super();
+    this.wanted = false;    // l'application a besoin de positions
+    this.pace = 15;         // secondes entre deux positions ; 0 : en continu ; null : éteint
     this.watchId = null;
-    this.position = null;   // { lon, lat, accuracy, speed, heading, timestamp }
+    this.position = null;   // { lon, lat, accuracy, speed, measured, heading, timestamp }
     this.status = 'idle';   // idle | locating | imprecise | active | denied | error | unsupported
     this.message = '';
     this.previous = null;
+    this.anchor = null;     // dernier endroit quitté : dit si l'on est immobile
     this.lastFixAt = 0;
-    this.watchdog = null;
-    // Traces pour le diagnostic (mail de retour). `sampleCount` = nombre de retours de
-    // position reçus, toutes précisions confondues ; `lastAccuracy` = précision du dernier,
-    // même s'il a été rejeté ; `lastError` = dernière erreur du navigateur. Ensemble, ils
-    // distinguent « aucun retour » (permission/fournisseur) de « retours trop imprécis »
-    // (GPS qui n'accroche pas) et d'un refus explicite.
-    this.sampleCount = 0;
-    this.lastAccuracy = null;
-    this.lastError = null;
+    this.fails = 0;
   }
 
   get available() {
     return 'geolocation' in navigator;
   }
 
+  get still() { return Boolean(this.anchor) && Date.now() - this.anchor.at > STILL_MS; }
+
   start() {
     if (!this.available) {
       this.#setStatus('unsupported', "Ce navigateur ne fournit pas la géolocalisation.");
       return;
     }
-    if (this.watchId != null) return;
-
+    if (this.wanted) { this.refresh(); return; }
+    this.wanted = true;
+    this.fails = 0;
     this.#setStatus('locating', 'Recherche du signal GPS…');
-    this.#watch();
+    if (this.pace !== null) this.#watch();
+  }
 
-    // iOS en mode « app plein écran » (icône écran d'accueil) laisse parfois la veille de
-    // position se figer sans erreur : plus aucune mise à jour n'arrive. On la relance si
-    // rien n'est reçu depuis 20 s, page au premier plan.
-    this.watchdog = setInterval(() => {
-      if (this.status === 'active' && !document.hidden && Date.now() - this.lastFixAt > 20000) {
-        this.#watch();
-      }
-    }, 10000);
+  /** Change de rythme (voir pace.js) ; sortir de pause redemande une position aussitôt. */
+  setPace(pace) {
+    if (pace === this.pace) return;
+    const paused = this.pace === null;
+    this.pace = pace;
+    if (!this.wanted) return;
+    if (pace === null) this.#sleep();
+    else if (paused) this.#watch();
+    else if (pace === 0) { if (this.watchId == null) this.#watch(); }
+    else if (this.status === 'active') this.#rest();
+  }
+
+  /** Une position tout de suite, sans attendre la prochaine. */
+  refresh() {
+    if (this.wanted && this.pace !== null && this.watchId == null) this.#watch();
+  }
+
+  stop() {
+    this.wanted = false;
+    this.#sleep();
+    this.#setStatus('idle', '');
   }
 
   #watch() {
-    if (this.watchId != null) navigator.geolocation.clearWatch(this.watchId);
+    this.#sleep();
+    this.burst = { count: 0, since: 0 };
     this.watchId = navigator.geolocation.watchPosition(
       (pos) => this.#onPosition(pos),
       (err) => this.#onError(err),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
     );
+    this.#guard();
   }
 
-  stop() {
+  /** Éteint le GPS jusqu'à la prochaine position. */
+  #rest() {
+    this.#sleep();
+    const since = Date.now() - Math.max(this.lastFixAt, this.triedAt ?? 0);
+    this.timer = setTimeout(() => this.#watch(), Math.max(1000, this.pace * 1000 - since));
+  }
+
+  #sleep() {
     if (this.watchId != null) navigator.geolocation.clearWatch(this.watchId);
-    if (this.watchdog != null) clearInterval(this.watchdog);
+    clearTimeout(this.timer);
+    clearTimeout(this.stall);
     this.watchId = null;
-    this.watchdog = null;
-    this.#setStatus('idle', '');
+  }
+
+  // iOS en mode « app plein écran » (icône écran d'accueil) laisse parfois la veille de
+  // position se figer sans erreur : plus aucune mise à jour n'arrive. On la relance.
+  #guard() {
+    clearTimeout(this.stall);
+    this.stall = setTimeout(() => this.#missed(), STALL_MS);
+  }
+
+  /** Rien d'utilisable cette fois. On insiste un peu, puis on espace : sous un toit, chercher
+   *  sans fin coûte plus cher que tout le reste. */
+  #missed() {
+    this.fails += 1;
+    this.triedAt = Date.now();
+    if (this.pace === 0 || this.fails < 3) this.#watch();
+    else { this.#sleep(); this.timer = setTimeout(() => this.#watch(), Math.max(30, this.pace) * 1000); }
   }
 
   #setStatus(status, message) {
@@ -86,9 +127,6 @@ export class Geolocator extends EventTarget {
 
   #onPosition(pos) {
     const { longitude, latitude, accuracy, altitude, speed, heading } = pos.coords;
-    this.sampleCount += 1;
-    this.lastAccuracy = accuracy ?? null;
-
     // Une position à ±200 m ferait sauter le skieur d'une combe à l'autre.
     if (accuracy != null && accuracy > MAX_ACCURACY_M) {
       if (this.status !== 'active') {
@@ -107,7 +145,12 @@ export class Geolocator extends EventTarget {
     let course = Number.isFinite(heading) ? heading : this.#courseFrom(longitude, latitude);
     if (speedMs != null && speedMs < HEADING_MIN_SPEED_MS) course = this.position?.heading ?? course;
 
-    this.lastFixAt = Date.now();
+    const now = Date.now();
+    this.lastFixAt = now;
+    this.fails = 0;
+    if (!this.anchor || distanceMeters(this.anchor.lon, this.anchor.lat, longitude, latitude) > Math.max(20, accuracy ?? 0)) {
+      this.anchor = { lon: longitude, lat: latitude, at: now };
+    }
     this.previous = { lon: longitude, lat: latitude, timestamp: pos.timestamp };
     this.position = {
       lon: longitude,
@@ -115,21 +158,29 @@ export class Geolocator extends EventTarget {
       accuracy: accuracy ?? null,
       altitude: Number.isFinite(altitude) ? altitude : null,
       speed: speedMs,
+      measured: Number.isFinite(speed) && speed >= 0 ? speed : null, // par le GPS lui-même, sans lissage
       heading: course,
       timestamp: pos.timestamp,
     };
 
     if (this.status !== 'active') this.#setStatus('active', '');
+    this.burst.count += 1;
+    this.burst.since ||= now;
+    if (this.pace && (accuracy <= GOOD_ACCURACY_M || this.burst.count >= 5 || now - this.burst.since >= SETTLE_MS)) this.#rest();
+    else this.#guard();
     this.dispatchEvent(new CustomEvent('position', { detail: this.position }));
   }
 
   #onError(err) {
-    this.lastError = { code: err.code, message: err.message };
     const messages = {
       1: "Autorisation refusée. Activez la localisation pour cette page dans les réglages du navigateur.",
       2: 'Position indisponible. Essayez à ciel ouvert.',
       3: 'Délai dépassé en cherchant le signal GPS.',
     };
+    if (err.code === 1) this.#sleep();
+    // Un raté sous les sapins n'est pas une panne : la dernière position vaut encore.
+    else if (this.status === 'active' && Date.now() - this.lastFixAt < 120000) { this.#missed(); return; }
+    else this.#missed();
     this.#setStatus(err.code === 1 ? 'denied' : 'error', messages[err.code] ?? err.message);
   }
 

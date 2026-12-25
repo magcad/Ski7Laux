@@ -22,9 +22,14 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
   image. Un appui l'ouvre en grand : on glisse pour se déplacer, on pince pour agrandir.
 - **Où aller ?** : les remontées proches, et le trajet étape par étape vers un village, une
   personne du groupe ou n'importe quel point touché sur la carte. **Go** lance le trajet :
-  l'instruction en cours, ce qui reste à parcourir et la suite s'affichent, l'écran reste
-  allumé, et le trajet se recalcule si l'on s'en écarte ou si une remontée ferme.
+  l'instruction en cours, ce qui reste à parcourir et la suite s'affichent, et le trajet se recalcule si l'on s'en écarte ou si une remontée ferme.
   « Arrêter le trajet » y met fin.
+- **Vitesse** : à lancer en haut d'une piste. La mesure part et s'arrête toute seule, et donne
+  la vitesse du moment, le maximum, la moyenne, la distance et le dénivelé. Les descentes du
+  jour restent sur le téléphone.
+- **Mode poche** : écran noir et tactile bloqué, la position continue de partir au groupe. Un
+  téléphone verrouillé, lui, coupe le GPS de toute application web.
+- **Économe** : le GPS ne se réveille que toutes les 10 à 30 secondes, sauf pour mesurer la vitesse.
 - **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres et peut proposer un
   rendez-vous au pied d'une remontée.
 - Fonctionne hors réseau avec le dernier état connu et les cartes déjà vues.

@@ -9,6 +9,7 @@ export const DEFAULTS = {
   locate: false,       // position affichée au dernier usage : on la relance à l'ouverture
   maxLevel: 'BLUE',    // piste la plus difficile que le guidage peut proposer
   trip: null,          // trajet en cours, { day, to, from } : il survit à un rechargement
+  runs: null,          // descentes mesurées, { day, list } : effacées le lendemain
   seenMeets: [],       // rendez-vous déjà montrés
   memberId: null,
   memberName: '',

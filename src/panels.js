@@ -122,7 +122,8 @@ export function groupPanel(app) {
     h('label', { class: 'switch' },
       h('span', { class: 'row__main' }, h('b', {}, 'Partager ma position'), h('small', {}, app.sharingText())),
       h('input', { type: 'checkbox', role: 'switch', id: 'share', checked: app.sharing, onchange: (e) => app.setSharing(e.target.checked) })),
-    h('p', { class: 'hint' }, 'Écran verrouillé, le téléphone n’envoie plus rien : le groupe voit votre dernière position et son âge. Rouvrez l’application au pied d’une remontée pour la rafraîchir. Le partage s’arrête chaque soir.'),
+    h('p', { class: 'hint' }, 'Téléphone verrouillé, rien ne part plus : le groupe garde votre dernière position et son âge. Pour rester visible en skiant, passez en mode poche avant de le ranger. Le partage s’arrête chaque soir.'),
+    app.sharing ? h('button', { class: 'btn btn--pocket', type: 'button', onclick: () => app.pocket.start() }, icon('pocket'), 'Mode poche : rester visible') : null,
     h('section', { class: 'sector' },
       h('h2', {}, 'Sur la carte', h('small', {}, group.connected ? String(members.length) : 'connexion…')),
       members.length

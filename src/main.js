@@ -5,9 +5,12 @@ import { distanceMeters, Geolocator } from './geo.js';
 import { formatCode, Group, memberColor, newCode, parseCode } from './group.js';
 import { goPanel, nowView, remaining, tripView } from './guide.js';
 import { SkiMap } from './map.js';
+import { gpsPace } from './pace.js';
+import { Pocket } from './pocket.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
 import { domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
 import { Settings, today } from './settings.js';
+import { SpeedScreen } from './speed.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
 import { feedbackUrl } from './feedback.js';
@@ -17,6 +20,7 @@ const MEMBER_OLD_MIN = 10;
 const OFF_ROUTE_M = 90;      // écart au tracé qui compte comme une sortie
 const OFF_ROUTE_FIXES = 4;   // … s'il dure : une position isolée peut être fausse
 const ARRIVED_M = 35;
+const AWAY_KM = 12;
 const IN_VILLAGE_M = 150;
 const MEET_VALID_MIN = 45;   // une proposition plus ancienne n'a plus de sens
 
@@ -32,7 +36,7 @@ const app = {
   config: null, settings: new Settings(), status: null, map: null, geo: new Geolocator(), group: null,
   filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null } },
   tab: 'carte', invite: null, selected: null, toastTimer: null,
-  network: null, viewer: null, measure() {},
+  network: null, viewer: null, speed: null, pocket: null, measure() {},
   told: null,     // dernier rendez-vous envoyé
   from: null,     // départ choisi à la main ; `null` : le GPS
   // { to, plan, step, open, anyway, off, meet } ; puis, une fois lancé par « Go » :
@@ -69,6 +73,7 @@ const app = {
     const open = this.tab !== 'carte';
     document.body.classList.toggle('has-sheet', open);
     $('sheet').hidden = !open;
+    this.tune();
     document.querySelectorAll('.tabs a').forEach((a) => {
       if (a.dataset.tab === this.tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -357,7 +362,6 @@ const app = {
     Object.assign(trip, { started: true, tracked: false, open: false, off: 0, left: null });
     this.settings.update({ locate: true });
     this.startGps();
-    this.keepAwake();
     this.saveTrip();
     this.renderTrip();
     if (this.geo.position && this.geo.status === 'active') this.followTrip(this.geo.position);
@@ -379,19 +383,54 @@ const app = {
     };
   },
 
-  /** Écran allumé pendant le trajet : éteint, le téléphone ne donne plus sa position. */
+  /** Rien d'autre n'a besoin de l'écran : un trajet se rattrape dès qu'on le rallume. */
+  get awake() { return this.speed.measuring || this.pocket.open; },
+
+  /** Garde l'écran allumé : verrouillé, le téléphone ne donne plus sa position. */
   async keepAwake() {
-    if (!this.trip?.started || this.wake || document.hidden || !navigator.wakeLock) return;
+    if (!this.awake) { this.wake?.release(); return; }
+    if (this.wake || document.hidden || !navigator.wakeLock) return;
     try {
       const lock = this.wake = await navigator.wakeLock.request('screen');
       lock.addEventListener('release', () => { if (this.wake === lock) this.wake = null; });
-      if (!this.trip?.started) lock.release(); // arrêté pendant la demande
-    } catch { this.wake = null; } // refusé, batterie faible : le trajet marche quand même
+      if (!this.awake) lock.release(); // arrêtée pendant la demande
+    } catch { this.wake = null; } // refusé, batterie faible : on mesure tant que l'écran tient
   },
+
+  /** Règle le GPS sur ce qui sert en ce moment. */
+  tune() {
+    if (!this.map) return;
+    const { position } = this.geo;
+    const { trip } = this;
+    this.geo.setPace(gpsPace({
+      hidden: document.hidden,
+      measuring: this.speed.measuring,
+      pocket: this.pocket.open,
+      trip: trip?.started ? {
+        tracked: trip.tracked, off: trip.off, left: trip.left, speed: position?.speed,
+        lift: trip.plan?.steps?.[trip.step]?.kind === 'lift',
+      } : null,
+      mapVisible: ['carte', 'aller'].includes(this.tab) || window.innerWidth >= 900,
+      sharing: this.sharing,
+      far: position ? this.kmAway(position) > AWAY_KM : false,
+      still: this.geo.still,
+    }));
+  },
+
+  kmAway({ lon, lat }) {
+    return Math.min(...this.config.villages.map((v) => distanceMeters(lon, lat, v.lon, v.lat))) / 1000;
+  },
+
+  todayRuns() {
+    const runs = this.settings.get('runs');
+    return runs?.day === today() ? runs.list : [];
+  },
+
+  /** Les descentes du jour restent sur le téléphone, et ne sont envoyées à personne. */
+  addRun(run) { this.settings.update({ runs: { day: today(), list: [...this.todayRuns(), run].slice(-40) } }); },
 
   endTrip() {
     this.trip = null;
-    this.wake?.release();
     this.forgetMeet();
     this.from = null;
     this.picking = false;
@@ -437,6 +476,7 @@ const app = {
 
   renderTrip() {
     const node = $('trip');
+    this.tune();
     const started = Boolean(this.trip?.started);
     $('live-trip').hidden = !started;
     document.body.classList.toggle('is-running', started);
@@ -553,6 +593,7 @@ const app = {
   locate({ quiet = false } = {}) {
     if (this.geo.position && this.geo.status === 'active') {
       if (!quiet) this.centerOn(this.geo.position);
+      this.geo.refresh();
       return;
     }
     this.centerOnFix = !quiet;
@@ -567,15 +608,21 @@ const app = {
   },
 
   centerOn({ lon, lat }) {
-    const { villages } = this.config;
-    const km = Math.min(...villages.map((v) => distanceMeters(lon, lat, v.lon, v.lat))) / 1000;
+    const km = this.kmAway({ lon, lat });
     // De chez soi, centrer la carte n'afficherait que du vide.
-    if (km > 12) { this.toast(`Vous êtes à ${Math.round(km)} km de la station.`); return; }
+    if (km > AWAY_KM) { this.toast(`Vous êtes à ${Math.round(km)} km de la station.`); return; }
     this.map.setFollowing(true);
     this.map.goTo(lon, lat);
   },
 
   onPosition(position) {
+    if (this.awake) {
+      this.speed.push(position);
+      if (this.sharing) this.group.share(position, this.settings.get('memberName'));
+      this.pocket.render();
+      this.tune();
+      if (this.awake) return; // la carte est cachée : inutile de la redessiner
+    }
     this.map.setPosition(position);
     if (this.centerOnFix) {
       this.centerOnFix = false;
@@ -586,6 +633,7 @@ const app = {
     if (this.tab === 'aller' && Date.now() - (this.goAt ?? 0) > 10000) { this.goAt = Date.now(); this.renderSheet(); }
     if (this.sharing) this.group.share(position, this.settings.get('memberName'));
     this.renderLive();
+    this.tune();
   },
 
   renderLocate() {
@@ -613,6 +661,8 @@ const app = {
   leaveGroup() {
     this.group.leave();
     this.settings.update({ groupCode: null, memberId: null, sharingDay: null });
+    this.renderLive();
+    this.tune();
     this.renderSheet({ keepScroll: false });
   },
 
@@ -623,6 +673,7 @@ const app = {
       this.startGps();
       if (this.geo.position) this.group.share(this.geo.position, this.settings.get('memberName'));
     } else this.group.stopSharing();
+    this.tune();
     this.onGroup();
   },
 
@@ -669,6 +720,7 @@ const app = {
   /** Le point vert dit « le groupe vous voit », pas « vous avez coché la case ». */
   renderLive() {
     $('live').hidden = !(this.sharing && this.geo.position && this.group.connected);
+    $('btn-pocket').hidden = !this.sharing;
   },
 
   rename(value) {
@@ -708,6 +760,10 @@ async function boot() {
   const firstStatus = app.status.start();
 
   $('age').addEventListener('click', () => { $('age').textContent = 'Actualisation…'; app.status.refresh(); });
+  app.speed = new SpeedScreen(app);
+  app.pocket = new Pocket(app);
+  $('btn-pocket').addEventListener('click', () => app.pocket.start());
+  $('btn-speed').addEventListener('click', () => app.speed.start());
   app.viewer = new PanViewer($('viewer-frame'));
   $('viewer-plus').addEventListener('click', () => app.viewer.zoom(1.6));
   $('viewer-minus').addEventListener('click', () => app.viewer.zoom(1 / 1.6));
@@ -718,7 +774,16 @@ async function boot() {
   });
   window.addEventListener('popstate', () => { if (!history.state?.viewer) $('viewer').close(); });
 
-  document.addEventListener('visibilitychange', () => app.keepAwake()); // perdu à chaque mise en veille
+  // Écran éteint : GPS coupé. Rallumé : une position tout de suite.
+  document.addEventListener('visibilitychange', () => {
+    app.tune();
+    app.keepAwake();
+    // Avant que le téléphone ne se taise, le groupe reçoit la position la plus fraîche.
+    if (document.hidden && app.sharing && app.geo.position) {
+      app.group.last = null;
+      app.group.share(app.geo.position, app.settings.get('memberName'));
+    }
+  });
   app.group.addEventListener('change', () => app.onGroup());
   app.geo.addEventListener('position', ({ detail }) => { if (app.map) app.onPosition(detail); });
   app.geo.addEventListener('status', ({ detail }) => {
@@ -792,6 +857,7 @@ async function boot() {
   $('nowbar').addEventListener('click', () => app.toggleTrip());
   $('btn-locate').addEventListener('click', () => app.locate());
 
+  app.tune();
   if (app.settings.get('locate') || app.sharing) app.geo.start();
   const network = Promise.all([json('data/network.json'), fetch('data/altitudes.bin').then((r) => (r.ok ? r.arrayBuffer() : null))]);
   await firstStatus;
@@ -805,8 +871,9 @@ async function boot() {
   if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); if (trip.started) app.startTrip(); }
   if (app.tab === 'aller') app.renderSheet();
 
-  // Les trois panoramas sont prêts avant qu'on ne les demande.
-  if (!navigator.connection?.saveData) {
+  // Les trois panoramas d'avance (300 Ko), mais seulement sur un réseau qu'on sait bon.
+  const { type, effectiveType, saveData } = navigator.connection ?? {};
+  if (!saveData && (type === 'wifi' || (!type && effectiveType === '4g'))) {
     app.map.ready.then(() => (app.status.data?.webcams ?? []).forEach((w) => { new Image().src = w.image; }));
   }
 }

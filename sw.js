@@ -11,7 +11,7 @@ const MAX_TILES = 1500;
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icon.svg',
   'src/main.js', 'src/dom.js', 'src/geo.js', 'src/group.js', 'src/guide.js', 'src/map.js', 'src/mqtt.js',
-  'src/feedback.js', 'src/panels.js', 'src/route.js', 'src/settings.js', 'src/status.js', 'src/version.js', 'src/viewer.js',
+  'src/descent.js', 'src/feedback.js', 'src/hold.js', 'src/pace.js', 'src/pocket.js', 'src/speed.js', 'src/panels.js', 'src/route.js', 'src/settings.js', 'src/status.js', 'src/version.js', 'src/viewer.js',
   'vendor/maplibre-gl.css', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-shared.js', 'vendor/maplibre-gl-worker.js',
   'config/app.json', 'data/domain.json', 'data/status.json',
   'data/network.json', 'data/altitudes.bin', 'data/decor.json', 'data/relief.webp', 'data/alentours.webp',
