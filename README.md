@@ -3,7 +3,10 @@
 Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouvertes, les
 **3 webcams**, la **position de votre groupe**, et le **trajet à suivre** pour aller où vous voulez.
 
-👉 **[magcad.github.io/Ski7Laux](https://magcad.github.io/Ski7Laux/)**
+👉 **[Ouvrir l'application](https://magcad.github.io/Ski7Laux/)** : magcad.github.io/Ski7Laux
+
+📲 **[L'installer sur son téléphone : guide en images](INSTALLER.md)**
+([iPhone](INSTALLER.md#iphone) · [Android](INSTALLER.md#android)), gratuit, une minute, sans compte
 
 > Application personnelle, sans lien avec la station. Sur place, la signalisation et les
 > consignes des pisteurs font foi.
@@ -41,6 +44,7 @@ data/network.json         réseau orienté du guidage, avec altitudes
 data/altitudes.bin        grille d'altitudes du domaine
 data/relief.webp          fond de carte d'hiver ; alentours.webp : le même, de loin
 data/decor.json           routes et bâtiments
+docs/installation/        images du guide INSTALLER.md, dessinées par tools/build_guide.cjs
 tools/                    relevé, construction des tracés, serveur local (Python seul)
 test/                     node --test test/
 .github/workflows/        relevé automatique, de novembre à avril
