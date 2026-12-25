@@ -116,3 +116,13 @@ test('version : la même dans version.js et sw.js, et tous les fichiers du cache
   const shell = sw.match(/SHELL = \[([\s\S]*?)\]/)[1].match(/'[^']+'/g).map((s) => s.slice(1, -1));
   for (const path of shell) assert.ok(existsSync(new URL(path, root)), path);
 });
+
+test('avis : pas de lien, pas de bouton ; sinon version et type d’appareil seulement', async () => {
+  const { feedbackUrl } = await import('../src/feedback.js');
+  assert.equal(feedbackUrl({ url: '' }), null);
+  assert.equal(feedbackUrl(undefined), null);
+  const agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)';
+  const link = new URL(feedbackUrl({ url: 'https://exemple.test/f?a=1', context: 'app' }, agent));
+  assert.equal(link.searchParams.get('a'), '1');
+  assert.match(link.searchParams.get('app'), /^Ski7Laux [\d.-]+, iPhone$/);
+});

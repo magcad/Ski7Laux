@@ -217,7 +217,13 @@ body:has(.trip:not([hidden])) .go { visibility: hidden; }
   display: flex; align-items: center; justify-content: space-between;
   padding: .3rem .4rem .3rem 1rem;
 }
-.sheet__head h1 { font-size: 1.25rem; }
+.sheet__head h1 { font-size: 1.25rem; margin-right: auto; }
+.feedback {
+  display: flex; align-items: center; gap: .4rem; min-height: 44px; padding: 0 .6rem;
+  color: var(--muted); font-size: .88rem; text-decoration: none; white-space: nowrap;
+}
+.feedback[hidden], .is-running .feedback { display: none; }
+.feedback .ico { width: 20px; height: 20px; }
 .sheet__body {
   flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 1rem 1.5rem;
   display: flex; flex-direction: column; gap: 1rem;

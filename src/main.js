@@ -10,6 +10,7 @@ import { domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route
 import { Settings, today } from './settings.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
+import { feedbackUrl } from './feedback.js';
 import { PanViewer } from './viewer.js';
 
 const MEMBER_OLD_MIN = 10;
@@ -694,6 +695,8 @@ async function boot() {
     return res.json();
   };
   app.config = await json('config/app.json');
+  const feedback = feedbackUrl(app.config.feedback, navigator.userAgent);
+  if (feedback) { $('feedback').href = feedback; $('feedback').hidden = false; }
   app.status = new StatusSource(app.config.status);
   app.group = new Group(app.config.group, distanceMeters);
   app.group.announce({ level: app.settings.get('maxLevel') });
