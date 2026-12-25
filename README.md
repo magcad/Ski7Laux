@@ -3,6 +3,8 @@
 Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouvertes, les
 **3 webcams**, et la **position de votre groupe** sur la carte.
 
+👉 **[magcad.github.io/Ski7Laux](https://magcad.github.io/Ski7Laux/)**
+
 > Application personnelle, sans lien avec la station. Sur place, la signalisation et les
 > consignes des pisteurs font foi.
 
