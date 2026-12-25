@@ -22,14 +22,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Relever
-        run: python tools/fetch_status.py
+        # Lancé à la main : on veut un relevé frais, même si le précédent est récent.
+        run: python tools/fetch_status.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
 
       - name: Commiter si le relevé a changé
         run: |
