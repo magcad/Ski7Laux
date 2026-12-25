@@ -40,7 +40,7 @@ function row(app, item) {
   pill(item)));
 }
 
-const chip = (label, pressed, onclick, color) => h('button', {
+export const chip = (label, pressed, onclick, color) => h('button', {
   class: 'chip', type: 'button', 'aria-pressed': String(pressed), onclick, style: color ? { '--c': color } : {},
 }, color ? h('i', { class: 'level', 'aria-hidden': 'true' }) : null, label);
 
@@ -69,20 +69,25 @@ export function webcamsPanel(app) {
   return app.config.webcams.map((cam) => {
     const shot = shots.get(cam.id);
     const age = ageMinutes(shot?.taken_at);
-    const open = () => app.openWebcam(cam);
-    const missing = () => h('span', { class: 'cam__missing' }, 'Image indisponible, ouvrez le direct');
+    const open = () => app.openWebcam(cam, shot);
+    const missing = () => h('span', { class: 'cam__missing' }, 'Image indisponible pour l’instant');
     const image = shot ? h('img', {
       src: shot.image, alt: `Panorama ${cam.name}`, decoding: 'async',
       onload: ({ target }) => { const pan = target.parentElement; pan.scrollLeft = (pan.scrollWidth - pan.clientWidth) / 2; },
       onerror: ({ target }) => target.replaceWith(missing()),
     }) : missing();
     return h('article', { class: 'cam' },
-      h('div', { class: 'cam__pan', tabindex: '0', role: 'group', 'aria-label': `Panorama ${cam.name}, à faire défiler` }, image),
+      h('div', {
+        class: 'cam__pan', ...(shot ? {
+          tabindex: '0', role: 'button', 'aria-label': `Voir ${cam.name} en grand`,
+          onclick: open, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } },
+        } : {}),
+      }, image),
       h('footer', { class: 'cam__foot' },
         h('span', { class: 'row__main' },
           h('b', {}, cam.name),
           h('small', { class: age > WEBCAM_STALE_MIN ? 'is-stale' : null }, `${cam.sector} · ${shot ? formatAge(age) : 'pas d’image'}`)),
-        h('button', { class: 'btn', type: 'button', onclick: open, 'aria-label': `Direct ${cam.name}` }, 'Direct')));
+        shot ? icon('expand') : null));
   });
 }
 

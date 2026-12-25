@@ -1,10 +1,11 @@
-// Carte : fonds IGN, pistes, remontées, position, membres du groupe.
+// Carte : fond d'hiver, villages, pistes, remontées, position, groupe, trajet.
 //
 // Aucune police de carte : les couches de texte de MapLibre exigent un serveur de glyphes,
 // que l'application n'aurait plus hors réseau. Les noms de pistes sont dessinés dans de
 // petites images, les remontées sont des étiquettes HTML.
 
-import { Map as MaplibreMap, Marker, ScaleControl, setWorkerUrl } from '../vendor/maplibre-gl.js';
+import { AttributionControl, Map as MaplibreMap, Marker, setWorkerUrl } from '../vendor/maplibre-gl.js';
+import { icon } from './dom.js';
 import { initials, memberColor } from './group.js';
 import { levelOf, shortName, stateLabel, stateOf } from './status.js';
 
@@ -12,29 +13,24 @@ import { levelOf, shortName, stateLabel, stateOf } from './status.js';
 // panne est muette : les fonds s'affichent, mais aucune source GeoJSON.
 setWorkerUrl(new URL('../vendor/maplibre-gl-worker.js', import.meta.url).href);
 
-const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0'
-  + '&LAYER={layer}&STYLE=normal&FORMAT={format}&TILEMATRIXSET=PM'
+const PHOTO_URL = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0'
+  + '&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image%2Fjpeg&TILEMATRIXSET=PM'
   + '&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const ATTRIBUTION = '© IGN — Géoplateforme · Pistes © OpenStreetMap · États © Les 7 Laux';
 
-const BASEMAPS = {
-  // Le Plan IGN est un plan d'été, très vert : désaturé, il laisse la couleur aux pistes.
-  plan: {
-    layer: 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', format: 'image/png', maxzoom: 18,
-    paint: { 'raster-saturation': -0.75, 'raster-brightness-min': 0.12 },
-  },
-  photo: {
-    layer: 'ORTHOIMAGERY.ORTHOPHOTOS', format: 'image/jpeg', maxzoom: 19,
-    paint: { 'raster-saturation': -0.35 },
-  },
-};
-
-const tileUrl = ({ layer, format }) => IGN_WMTS
-  .replace('{layer}', layer).replace('{format}', encodeURIComponent(format));
+// Emprise du fond dessiné par tools/build_relief.py : [ouest, sud, est, nord].
+const RELIEF = [5.940, 45.200, 6.110, 45.320];
+const RELIEF_CORNERS = [[RELIEF[0], RELIEF[3]], [RELIEF[2], RELIEF[3]], [RELIEF[2], RELIEF[1]], [RELIEF[0], RELIEF[1]]];
+const PLAN_LAYERS = ['fond-plan', 'routes', 'batiments'];
+const PHOTO_LAYERS = ['fond-photo'];
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const MAX_PIXEL_RATIO = 2; // au-delà, le téléphone chauffe sans que l'œil y gagne
 const LABEL_ZOOM = 13.4;
+const ROUTE_COLOR = '#ff6a00';
+const DIMMED = { // couches atténuées pendant un guidage, et leur opacité normale
+  'pistes-fermees': 0.9, 'pistes-bord': 0.92, 'pistes-prevues': 1, 'pistes-ouvertes': 1, 'remontees-bord': 0.9, remontees: 1,
+};
 
 const width = (base) => ['interpolate', ['linear'], ['zoom'], 11, base * 0.75, 14, base, 17, base * 2.2];
 const only = (kind, ...tones) => ['all', ['==', ['get', 'kind'], kind], ['in', ['get', 'tone'], ['literal', tones]]];
@@ -42,20 +38,34 @@ const ROUND = { 'line-cap': 'round', 'line-join': 'round' };
 
 function buildStyle(basemap) {
   const lines = (id, filter, paint, layout = ROUND) => ({ id, type: 'line', source: 'domain', filter, paint, layout });
+  const shown = (photo) => ({ visibility: photo === (basemap === 'photo') ? 'visible' : 'none' });
+  const route = (id, filter, paint) => ({ id, type: 'line', source: 'route', filter, paint, layout: ROUND });
   return {
     version: 8,
     sources: {
-      ...Object.fromEntries(Object.entries(BASEMAPS).map(([key, b]) => [key, {
-        type: 'raster', tiles: [tileUrl(b)], tileSize: 256, maxzoom: b.maxzoom, attribution: ATTRIBUTION,
-      }])),
-      domain: { type: 'geojson', data: EMPTY },
+      photo: { type: 'raster', tiles: [PHOTO_URL], tileSize: 256, maxzoom: 19 },
+      relief: { type: 'image', url: new URL('../data/relief.webp', import.meta.url).href, coordinates: RELIEF_CORNERS },
+      decor: { type: 'geojson', data: new URL('../data/decor.json', import.meta.url).href },
+      domain: { type: 'geojson', data: EMPTY, attribution: ATTRIBUTION },
       accuracy: { type: 'geojson', data: EMPTY },
+      route: { type: 'geojson', data: EMPTY },
     },
     layers: [
-      ...Object.entries(BASEMAPS).map(([key, b]) => ({
-        id: `fond-${key}`, type: 'raster', source: key, paint: b.paint,
-        layout: { visibility: key === basemap ? 'visible' : 'none' },
-      })),
+      { id: 'neige', type: 'background', paint: { 'background-color': '#dfe8f0' } },
+      { id: 'fond-photo', type: 'raster', source: 'photo', paint: { 'raster-saturation': -0.35 }, layout: shown(true) },
+      { id: 'fond-plan', type: 'raster', source: 'relief', layout: shown(false) },
+      {
+        id: 'routes', type: 'line', source: 'decor', filter: ['==', ['get', 'kind'], 'road'], minzoom: 11.5,
+        paint: {
+          'line-color': '#c9b8a0', 'line-opacity': 0.9,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['case', ['has', 'major'], 1.6, 0.4], 17, ['case', ['has', 'major'], 9, 5]],
+        },
+        layout: { ...ROUND, ...shown(false) },
+      },
+      {
+        id: 'batiments', type: 'fill', source: 'decor', filter: ['==', ['get', 'kind'], 'building'], minzoom: 13,
+        paint: { 'fill-color': '#8a7766', 'fill-outline-color': '#6d5c4d' }, layout: shown(false),
+      },
       // Halo de la sélection : dessous, pour laisser voir la couleur de la piste.
       lines('selection', ['==', ['get', 'id'], ''], { 'line-color': '#ffb000', 'line-width': width(13), 'line-opacity': 0.8 }),
       // Trois allures, lisibles sans distinguer les couleurs : trait plein = ouverte, trait
@@ -82,6 +92,18 @@ function buildStyle(basemap) {
       },
       // Bande invisible et large : une piste fait quatre pixels, un doigt en fait quarante.
       lines('touche', ['has', 'id'], { 'line-color': '#000', 'line-opacity': 0, 'line-width': 26 }),
+      // Trajet : par-dessus tout, dans une couleur qu'aucune piste ne porte.
+      route('trajet-bord', ['!', ['get', 'done']], { 'line-color': '#ffffff', 'line-width': width(9.5) }),
+      route('trajet-fait', ['get', 'done'], { 'line-color': '#8b97a1', 'line-width': width(4), 'line-opacity': 0.7 }),
+      route('trajet', ['all', ['!', ['get', 'done']], ['!', ['get', 'lift']]], { 'line-color': ROUTE_COLOR, 'line-width': width(6) }),
+      { ...route('trajet-remontee', ['all', ['!', ['get', 'done']], ['get', 'lift']], { 'line-color': ROUTE_COLOR, 'line-width': width(6), 'line-dasharray': [1.6, 1.1] }), layout: { 'line-cap': 'butt' } },
+      {
+        id: 'trajet-sens', type: 'symbol', source: 'route', filter: ['!', ['get', 'done']],
+        layout: {
+          'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'fleche', 'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0,
+        },
+      },
       { id: 'precision', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.13 } },
     ],
   };
@@ -114,11 +136,13 @@ export function midpoint(line) {
 const el = (tag, className, textContent = '') => Object.assign(document.createElement(tag), { className, textContent });
 
 export class SkiMap extends EventTarget {
-  constructor(container, { bounds, basemap, domain }) {
+  constructor(container, { bounds, basemap, domain, villages }) {
     super();
     this.bounds = bounds;
     this.domain = domain;
+    this.container = container;
     this.members = new Map();
+    this.steps = [];
     this.lifts = new Map();
     this.me = null;
     this.following = false;
@@ -130,12 +154,13 @@ export class SkiMap extends EventTarget {
       fitBoundsOptions: { padding: this.#padding() },
       minZoom: 10, maxZoom: 18.5,
       pixelRatio: Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
-      attributionControl: { compact: true },
+      maxBounds: basemap === 'photo' ? null : RELIEF,
+      attributionControl: false,
       dragRotate: false, pitchWithRotate: false, touchPitch: false,
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.keyboard.disableRotation();
-    this.map.addControl(new ScaleControl({ maxWidth: 90 }), 'bottom-left');
+    this.map.addControl(new AttributionControl({ compact: true }), 'top-right');
 
     this.ready = new Promise((resolve) => { this.map.once('load', resolve); });
     // Les crédits s'ouvrent d'eux-mêmes et couvrent le bas de la carte : repliés derrière
@@ -144,23 +169,73 @@ export class SkiMap extends EventTarget {
     const tag = () => container.classList.toggle('is-far', this.map.getZoom() < LABEL_ZOOM);
     this.map.on('zoom', tag);
     tag();
+    this.#placeVillages(villages);
 
     // Un geste sur la carte rend la main : on ne ramène pas la vue de force.
     this.map.on('dragstart', () => this.setFollowing(false));
     this.map.on('click', (event) => {
       const hits = this.map.getLayer('touche')
         ? this.map.queryRenderedFeatures(event.point, { layers: ['touche'] }) : [];
-      this.#pick(hits[0]?.properties.id ?? null);
+      const { lng: lon, lat } = event.lngLat;
+      this.dispatchEvent(new CustomEvent('pick', { detail: { id: hits[0]?.properties.id ?? null, lon, lat } }));
     });
+  }
+
+  /**
+   * Les trois villages, toujours à l'écran : à leur place quand elle est visible, sinon
+   * accrochés au bord avec une flèche. On sait ainsi de quel côté rentrer, même zoomé sur
+   * une piste.
+   */
+  #placeVillages(villages) {
+    this.villages = villages.map((village) => {
+      const node = el('button', 'village');
+      node.type = 'button';
+      node.append(el('i', 'village__arrow'), icon('home'), el('span', '', village.name));
+      node.setAttribute('aria-label', `Village : ${village.name}`);
+      node.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.dispatchEvent(new CustomEvent('village', { detail: village }));
+      });
+      this.container.append(node);
+      return { node, at: [village.lon, village.lat] };
+    });
+    this.map.on('render', () => this.layoutVillages());
+  }
+
+  layoutVillages() {
+    const { clientWidth: w, clientHeight: hgt } = this.container;
+    const inset = this.inset?.() ?? { top: 60, bottom: 80, left: 0, tools: 250 };
+    const placed = [];
+    for (const v of this.villages) {
+      const p = this.map.project(v.at);
+      const away = p.x < inset.left || p.x > w || p.y < inset.top || p.y > hgt - inset.bottom;
+      v.node.classList.toggle('is-away', away); // avant la mesure : l'étiquette change de taille
+      v.sizes ??= {};
+      const size = v.sizes[away] ??= { w: v.node.offsetWidth, h: v.node.offsetHeight };
+      const box = {
+        left: inset.left + size.w / 2 + 6, right: w - size.w / 2 - 6,
+        top: inset.top + size.h / 2 + 8, bottom: hgt - inset.bottom - size.h / 2 - 8,
+      };
+      let y = Math.min(Math.max(p.y - 16, box.top), box.bottom);
+      // En bas à droite il y a les boutons : on s'arrête avant.
+      if (y > hgt - inset.tools) box.right -= 56;
+      const x = Math.min(Math.max(p.x, box.left), box.right);
+      // Deux villages du même côté : l'un sous l'autre plutôt que l'un sur l'autre.
+      for (const q of placed) {
+        if (Math.abs(q.x - x) < (q.w + size.w) / 2 && Math.abs(q.y - y) < size.h + 4) y = q.y + (q.y > hgt / 2 ? -1 : 1) * (size.h + 4);
+      }
+      placed.push({ x, y, w: size.w });
+      v.node.style.transform = `translate(${Math.round(x - size.w / 2)}px, ${Math.round(y - size.h / 2)}px)`;
+      if (away) v.node.style.setProperty('--turn', `${Math.atan2(p.y - y, p.x - x)}rad`);
+    }
   }
 
   /** Marges qui tiennent le domaine hors du bandeau, des onglets et du panneau latéral. */
   #padding() {
     const wide = window.innerWidth >= 900 && document.body.classList.contains('has-sheet');
-    return { top: 80, bottom: 100, left: wide ? 460 : 22, right: 22 };
+    const inset = this.inset?.();
+    return { top: 110, bottom: Math.min((inset?.bottom ?? 80) + 30, window.innerHeight * 0.6), left: wide ? 460 : 30, right: this.steps.length ? 78 : 30 };
   }
-
-  #pick(id) { this.dispatchEvent(new CustomEvent('pick', { detail: { id } })); }
 
   /** Recolorie tout d'après le bulletin. */
   async setStatus(byId) {
@@ -190,7 +265,7 @@ export class SkiMap extends EventTarget {
       const button = el('button', 'lifttag');
       button.type = 'button';
       button.append(el('i', 'lifttag__dot'), el('span', 'lifttag__name', shortName(item)));
-      button.addEventListener('click', (event) => { event.stopPropagation(); this.#pick(item.id); });
+      button.addEventListener('click', (event) => { event.stopPropagation(); this.dispatchEvent(new CustomEvent('pick', { detail: { id: item.id } })); });
       new Marker({ element: button }).setLngLat(midpoint(line)).addTo(this.map);
       this.lifts.set(item.id, tag = button);
     }
@@ -229,20 +304,74 @@ export class SkiMap extends EventTarget {
     if (!id || !fly) return;
     const points = this.domain.features.filter((f) => f.properties.id === id).flatMap((f) => f.geometry.coordinates);
     if (!points.length) return;
+    this.#frame(points);
+  }
+
+  #frame(points) {
     this.setFollowing(false);
     const lons = points.map((p) => p[0]);
     const lats = points.map((p) => p[1]);
     this.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
-      padding: { ...this.#padding(), bottom: 220 }, maxZoom: 15.5, duration: 700,
+      padding: this.#padding(), maxZoom: 15.5, duration: 700,
     });
+  }
+
+  /** Trace le trajet, une pastille numérotée au départ de chaque étape. */
+  async setRoute(steps, { fit = false } = {}) {
+    await this.ready;
+    if (!this.map.hasImage('fleche')) this.#arrowImage();
+    if (steps !== this.steps) {
+      this.steps.forEach((s) => s.marker?.remove());
+      this.steps = steps;
+      steps.forEach((s, i) => {
+        s.marker = new Marker({ element: el('span', 'stepmark', String(i + 1)) }).setLngLat(s.line[0].slice(0, 2)).addTo(this.map);
+      });
+    }
+    this.container.classList.toggle('is-guiding', steps.length > 0);
+    for (const [layer, normal] of Object.entries(DIMMED)) this.map.setPaintProperty(layer, 'line-opacity', steps.length ? normal * 0.4 : normal);
+    this.setStep(0);
+    if (fit && steps.length) this.#frame(steps.flatMap((s) => s.line));
+  }
+
+  /** Les étapes déjà faites passent en gris. */
+  setStep(current) {
+    this.steps.forEach((s, i) => {
+      s.marker.getElement().classList.toggle('is-done', i < current);
+      s.marker.getElement().classList.toggle('is-current', i === current);
+    });
+    this.map.getSource('route').setData({
+      type: 'FeatureCollection',
+      features: this.steps.flatMap((s, i) => [s.approach, s.line, s.tail].filter(Boolean).map((line) => ({
+        type: 'Feature',
+        properties: { done: i < current, lift: s.kind === 'lift' && line === s.line },
+        geometry: { type: 'LineString', coordinates: line.map((p) => p.slice(0, 2)) },
+      }))),
+    });
+  }
+
+  #arrowImage() {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 20 });
+    const ctx = canvas.getContext('2d');
+    Object.assign(ctx, { strokeStyle: '#fff', lineWidth: 4, lineCap: 'round', lineJoin: 'round' });
+    ctx.stroke(new Path2D('M7 4l6 6-6 6'));
+    this.map.addImage('fleche', ctx.getImageData(0, 0, 20, 20), { pixelRatio: 2 });
+  }
+
+  /** Repère d'un lieu choisi : 'to' (arrivée) ou 'from' (départ). `null` l'enlève. */
+  setPin(kind, at) {
+    this.pins ??= {};
+    this.pins[kind]?.remove();
+    this.pins[kind] = at && new Marker({ element: el('i', `pin pin--${kind}`), anchor: 'bottom' }).setLngLat([at.lon, at.lat]).addTo(this.map);
   }
 
   hasTrace(id) { return this.domain.features.some((f) => f.properties.id === id); }
 
   setBasemap(key) {
-    for (const name of Object.keys(BASEMAPS)) {
-      this.map.setLayoutProperty(`fond-${name}`, 'visibility', name === key ? 'visible' : 'none');
-    }
+    const photo = key === 'photo';
+    for (const id of PLAN_LAYERS) this.map.setLayoutProperty(id, 'visibility', photo ? 'none' : 'visible');
+    for (const id of PHOTO_LAYERS) this.map.setLayoutProperty(id, 'visibility', photo ? 'visible' : 'none');
+    // Au-delà du fond dessiné il n'y a rien à voir : on n'y laisse pas partir la carte.
+    this.map.setMaxBounds(photo ? null : RELIEF);
   }
 
   showDomain() {

@@ -105,10 +105,19 @@ small { font-size: .8rem; color: var(--muted); }
 
 /* ------------------------------------------------------------ rail et fiche */
 
-.rail {
-  position: absolute; right: .6rem; bottom: calc(var(--tabs) + 2.4rem); z-index: 5;
-  display: grid; gap: .5rem;
+/* Tout ce qui flotte au bas de la carte s'empile : outils, puis fiche ou trajet. */
+.dock {
+  position: absolute; inset: auto 0 var(--tabs); z-index: 5; padding: .6rem;
+  display: grid; gap: .6rem; pointer-events: none;
 }
+.dock__tools { display: flex; align-items: flex-end; justify-content: space-between; }
+.go, .rail, .card, .trip { pointer-events: auto; }
+.go {
+  display: flex; align-items: center; gap: .5rem; height: 52px; padding: 0 1.2rem 0 1rem;
+  background: var(--accent); color: var(--accent-ink); border-radius: var(--r-pill);
+  font-size: 1.05rem; font-weight: 700; text-decoration: none; box-shadow: var(--shadow);
+}
+.rail { display: grid; gap: .5rem; }
 .rail__btn {
   display: grid; place-items: center; width: 48px; height: 48px;
   background: var(--glass); border: 1px solid var(--line-strong); border-radius: var(--r-md);
@@ -120,12 +129,43 @@ small { font-size: .8rem; color: var(--muted); }
 @keyframes blink { 50% { opacity: .3; } }
 
 .card {
-  position: absolute; left: .6rem; right: .6rem; bottom: calc(var(--tabs) + .6rem); z-index: 6;
-  display: flex; align-items: center; gap: .7rem; padding: .6rem .3rem .6rem .8rem;
+  display: grid; gap: .6rem; padding: .6rem .8rem .8rem;
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md);
   box-shadow: var(--shadow);
 }
-body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
+.card__row { display: flex; align-items: center; gap: .7rem; margin-right: -.5rem; }
+.btn--go { display: flex; align-items: center; justify-content: center; gap: .5rem; }
+
+.trip {
+  max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow);
+}
+.trip__head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; padding: .5rem .3rem .4rem .9rem;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.trip__head b { font-size: 1.05rem; }
+.trip__body { display: grid; gap: .6rem; padding: .7rem .9rem; }
+.trip__body .chips { margin: 0 -.9rem; padding-inline: .9rem; }
+.trip__more {
+  position: sticky; bottom: 0; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line);
+  background: var(--surface); color: var(--accent); font-weight: 650;
+}
+/* Sur la carte, un trajet affiché remplace l'invitation à en choisir un. */
+body:has(.trip:not([hidden])) .go { visibility: hidden; }
+.steps { margin: 0; padding: 0; list-style: none; }
+.step { display: flex; align-items: center; gap: .6rem; min-height: 52px; padding: .3rem .9rem; }
+.step + .step { border-top: 1px solid var(--line); }
+.step__n {
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--surface-2); font-size: .8rem; font-weight: 700;
+}
+.step[aria-current] { background: var(--surface-2); }
+.step[aria-current] .step__n { background: #ff6a00; color: #1d0c00; }
+.step.is-done { opacity: .5; }
+.step__mark { width: 22px; flex: none; display: grid; place-items: center; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.trio .btn { padding: 0 .3rem; }
 .iconbtn {
   display: grid; place-items: center; width: 44px; height: 44px; flex: none;
   border: 0; background: none; color: var(--muted); border-radius: var(--r-sm);
@@ -205,6 +245,8 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
 .cam__pan img { height: 100%; width: auto; max-width: none; display: block; }
 .cam__pan:focus-visible { outline-offset: -2px; }
 .cam__missing { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: .9rem; }
+.cam__pan[role="button"] { cursor: zoom-in; }
+.cam__foot .ico { color: var(--muted); }
 .cam__foot { display: flex; align-items: center; gap: .8rem; padding: .35rem 1rem; }
 
 .viewer {
@@ -215,9 +257,12 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
 .viewer__head {
   display: flex; align-items: center; padding: var(--safe-top) .3rem 0 1rem; background: var(--bg);
 }
-.viewer__head h2 { flex: 1; font-size: 1rem; }
-.viewer__frame { flex: 1; }
-.viewer__frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+.viewer__head h2 { flex: 1; min-width: 0; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewer__frame { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.viewer__frame:active { cursor: grabbing; }
+.viewer__frame:focus { outline: none; }
+.viewer__frame img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; will-change: transform; pointer-events: none; -webkit-touch-callout: none; }
+.viewer__credit { position: absolute; right: .6rem; bottom: calc(var(--safe-bottom) + .4rem); font-size: .72rem; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
 
 /* ---------------------------------------------------------------- groupe */
 
@@ -233,8 +278,8 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
 }
 .join { display: grid; gap: .6rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.sheet[data-tab="groupe"] .sector { display: grid; gap: .7rem; }
-.sheet[data-tab="groupe"] .sector h2 { padding: 0; }
+.sheet:is([data-tab="groupe"], [data-tab="aller"]) .sector { display: grid; gap: .7rem; }
+.sheet:is([data-tab="groupe"], [data-tab="aller"]) .sector h2 { padding: 0; }
 .code { font: 700 1.35rem/1.4 ui-monospace, Consolas, monospace; letter-spacing: .04em; user-select: all; }
 
 .switch {
@@ -275,6 +320,37 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
 .is-far .lifttag { padding: .16rem; }
 .is-far .lifttag__name { display: none; }
 
+/* Villages : toujours à l'écran, accrochés au bord quand ils sont hors champ. */
+.village {
+  position: absolute; top: 0; left: 0; z-index: 4; display: flex; align-items: center; gap: .3rem;
+  padding: .22rem .7rem .22rem .5rem; border: 0; border-radius: var(--r-pill);
+  background: #fffffff2; color: #14304a; box-shadow: 0 1px 2px #14304a40, 0 4px 14px #14304a38;
+  font-size: .95rem; font-weight: 700; letter-spacing: .01em; line-height: 1.4; white-space: nowrap;
+}
+.village::before { content: ""; position: absolute; inset: -8px; }
+.village .ico { width: 17px; height: 17px; color: #2f7fb8; }
+.village__arrow {
+  display: none; width: 0; height: 0; margin: 0 .15rem; border: 5px solid transparent; border-left: 9px solid #2f7fb8; border-right: 0;
+  transform: rotate(var(--turn, 0rad));
+}
+/* Hors champ : plus discret, c'est une direction et non un lieu. */
+.village.is-away { background: #ffffffc9; font-size: .82rem; font-weight: 650; }
+.village.is-away .village__arrow { display: block; }
+.village.is-away .ico { display: none; }
+
+.stepmark {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; z-index: 3;
+  background: #fff; color: #a33f00; border: 3px solid #ff6a00; font-size: .82rem; font-weight: 800; pointer-events: none;
+}
+.stepmark.is-current { background: #ff6a00; color: #fff; border-color: #fff; }
+.stepmark.is-done { opacity: .45; }
+.is-guiding .lifttag { opacity: .45; }
+.pin {
+  width: 26px; height: 26px; border-radius: 50% 50% 50% 0; background: #ff6a00; border: 3px solid #fff; pointer-events: none; z-index: 3;
+}
+.pin::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #fff; }
+.pin--from { background: #0a84ff; }
+
 .me { width: 44px; height: 44px; pointer-events: none; z-index: 3; }
 .me__dot {
   position: absolute; inset: 12px; border-radius: 50%; background: #0a84ff;
@@ -296,13 +372,12 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
 }
 .member.is-old .member__initials { background: color-mix(in srgb, var(--c) 45%, #7b868f); border-style: dashed; }
 
-.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--tabs); }
+.maplibregl-ctrl-top-right { top: var(--strip); }
 .maplibregl-ctrl-attrib { color: #222; }
 .maplibregl-ctrl-attrib a { color: #222; }
-.maplibregl-ctrl-scale { color: #222; }
 
 .toast {
-  position: absolute; left: 50%; bottom: calc(var(--tabs) + 1rem); transform: translateX(-50%); z-index: 9;
+  position: absolute; left: 50%; top: calc(var(--strip) + .7rem); transform: translateX(-50%); z-index: 9;
   width: max-content; max-width: min(92vw, 420px); padding: .7rem 1rem;
   background: var(--text); color: #10161c; border-radius: var(--r-md); box-shadow: var(--shadow); font-weight: 550;
 }
@@ -311,9 +386,7 @@ body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 6rem); }
 
 @media (min-width: 900px) {
   .sheet { right: auto; width: 420px; border-right: 1px solid var(--line); }
-  .has-sheet .maplibregl-ctrl-bottom-left { left: 420px; }
-  .card { left: auto; right: 5rem; width: 400px; }
-  body:has(.card:not([hidden])) .rail { bottom: calc(var(--tabs) + 2.4rem); }
+  .dock { left: auto; width: 420px; }
   .strip { gap: .6rem; }
   .age { padding-right: .6rem; }
 }

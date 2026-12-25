@@ -7,6 +7,8 @@ const STORAGE_KEY = 'ski7laux.settings.v1';
 export const DEFAULTS = {
   basemap: 'plan',
   locate: false,       // position affichée au dernier usage : on la relance à l'ouverture
+  maxLevel: 'BLUE',    // piste la plus difficile que le guidage peut proposer
+  trip: null,          // trajet en cours, { day, to, from } : il survit à un rechargement
   memberId: null,
   memberName: '',
   groupCode: null,

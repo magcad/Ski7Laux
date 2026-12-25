@@ -3,25 +3,36 @@
 import { $, h, icon } from './dom.js';
 import { distanceMeters, Geolocator } from './geo.js';
 import { formatCode, Group, newCode, parseCode } from './group.js';
+import { goPanel, tripView } from './guide.js';
 import { SkiMap } from './map.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
+import { Network, progress, REACH_M } from './route.js';
 import { Settings, today } from './settings.js';
-import { ageMinutes, avalanche, formatAge, StatusSource, summary } from './status.js';
+import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
+import { PanViewer } from './viewer.js';
 
 const MEMBER_OLD_MIN = 10;
+const OFF_ROUTE_M = 90;      // écart au tracé qui compte comme une sortie
+const OFF_ROUTE_FIXES = 4;   // … s'il dure : une position isolée peut être fausse
+const ARRIVED_M = 35;
 
 const TABS = {
   remontees: { title: 'Remontées', render: () => listPanel(app, 'lifts') },
   pistes: { title: 'Pistes', render: () => listPanel(app, 'trails') },
   webcams: { title: 'Webcams', render: () => webcamsPanel(app) },
   groupe: { title: 'Groupe', render: () => groupPanel(app) },
+  aller: { title: 'Où aller ?', render: () => goPanel(app) },
 };
 
 const app = {
   config: null, settings: new Settings(), status: null, map: null, geo: new Geolocator(), group: null,
   filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null } },
   tab: 'carte', invite: null, selected: null, toastTimer: null,
+  network: null, viewer: null, measure() {},
+  from: null,     // départ choisi à la main ; `null` : le GPS
+  trip: null,     // { to, plan, step, open, anyway, off }
+  picking: false, // le prochain appui sur la carte désigne le départ
 
   get sharing() {
     return Boolean(this.settings.get('groupCode')) && this.settings.get('sharingDay') === today();
@@ -57,7 +68,7 @@ const app = {
       else a.removeAttribute('aria-current');
     });
     if (!open) return;
-    this.pick(null);
+    this.select(null);
     $('sheet-title').textContent = TABS[this.tab].title;
     $('sheet').dataset.tab = this.tab;
     this.renderSheet({ keepScroll: false });
@@ -96,6 +107,8 @@ const app = {
     if (['remontees', 'pistes'].includes(this.tab)) this.renderSheet();
     if (this.tab === 'webcams') this.refreshWebcams();
     if (this.selected) this.renderCard();
+    if (this.tab === 'aller') this.renderSheet();
+    this.checkTripStatus();
   },
 
   /** Ne redessine les panoramas que s'ils ont changé : on est peut-être en train d'en faire
@@ -109,68 +122,257 @@ const app = {
 
   // ---------------------------------------------------------- fiche d'un élément
 
-  pick(id) {
-    this.selected = id;
-    this.map?.select(id);
+  /** Lieux où l'on peut se rendre. Tous ont un `label` et de quoi être trouvés sur le réseau. */
+  itemPlace(item) {
+    const at = this.network?.entrance(item.id);
+    return at && { ...at, id: item.id, label: shortName(item) };
+  },
+  villagePlace(v) { return { label: v.name, lifts: v.lifts, lon: v.lon, lat: v.lat, village: true }; },
+  memberPlace(m) { return { label: m.name, lon: m.lon, lat: m.lat, member: m.id }; },
+
+  /** Appui sur la carte : une piste, une remontée, ou un endroit quelconque. */
+  pick({ id, lon, lat }) {
+    if (this.picking) {
+      this.picking = false;
+      const at = lon == null ? this.itemPlace(this.status.byId.get(id)) : { lon, lat };
+      if (at) this.setStart({ ...at, label: 'le point choisi' });
+      return;
+    }
+    const item = id && this.status.byId.get(id);
+    if (item) {
+      // Sur une piste, on va là où l'on a touché, pas forcément en haut.
+      const place = this.itemPlace(item);
+      this.select(place && lon != null && item.kind === 'trails' ? { ...place, lon, lat } : place ?? { id, label: shortName(item) });
+    } else if (lon == null || this.selected || this.trip || !this.network) this.select(null);
+    else this.select({ lon, lat, label: 'ce point' });
+  },
+
+  select(place) {
+    this.selected = place;
+    this.map?.select(place?.id ?? null);
+    this.pinGoal(place ?? this.trip?.to);
     this.renderCard();
+  },
+
+  /** Épingle d'arrivée ; inutile là où un village, une remontée ou un visage la marque déjà. */
+  pinGoal(place) {
+    const marked = !place || place.lon == null || place.lifts || place.member;
+    this.map?.setPin('to', marked ? null : place);
   },
 
   showOnMap(id) {
     this.toMap();
     // Après le changement d'onglet, qui referme la fiche.
     setTimeout(() => {
-      this.selected = id;
+      const item = this.status.byId.get(id);
+      this.select(this.itemPlace(item) ?? { id, label: shortName(item) });
       this.map.select(id, { fly: true });
-      this.renderCard();
     });
   },
 
   renderCard() {
-    const item = this.selected && this.status.byId.get(this.selected);
+    const place = this.selected;
     const card = $('card');
-    card.hidden = !item;
-    if (!item) return;
-    card.replaceChildren(
-      item.kind === 'lifts' ? icon('lift') : levelMark(item),
-      h('span', { class: 'row__main' }, h('b', {}, item.name), h('small', {}, detailText(item)),
-        item.message ? h('small', { class: 'row__msg' }, item.message) : null),
-      pill(item),
-      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Fermer la fiche', onclick: () => this.pick(null) }, icon('close')),
-    );
+    card.hidden = !place;
+    this.renderTrip();
+    if (!place) return;
+    const item = place.id && this.status.byId.get(place.id);
+    const close = h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Fermer la fiche', onclick: () => this.select(null) }, icon('close'));
+    const main = (title, ...details) => h('span', { class: 'row__main' }, h('b', {}, title), details.filter(Boolean).map((d) => h('small', {}, d)));
+    let reachable = place.lon != null && Boolean(this.network);
+    let head;
+    if (item) {
+      head = [
+        item.kind === 'lifts' ? icon('lift') : levelMark(item), main(item.name, detailText(item)), pill(item)];
+      if (item.message) head[1].append(h('small', { class: 'row__msg' }, item.message));
+    } else if (place.village) head = [icon('home'), main(place.label, `Village · ${this.config.villages.find((v) => v.name === place.label).altitude} m`)];
+    else if (place.member) {
+      const m = this.group.members.get(place.member);
+      head = [main(place.label, m && this.memberText(m))];
+    } else {
+      const near = this.network.snap(place.lon, place.lat, REACH_M).find((s) => s.edge.k === 'piste');
+      const altitude = this.network.altitudeAt(place.lon, place.lat);
+      reachable = Boolean(near);
+      head = [main(near ? `Près de ${this.status.byId.get(near.edge.id)?.name ?? 'la piste'}` : 'Hors des pistes',
+        altitude === null ? null : `${Math.round(altitude)} m d’altitude`)];
+    }
+    card.replaceChildren(h('div', { class: 'card__row' }, ...head, close),
+      reachable ? h('button', { class: 'btn btn--main btn--go', type: 'button', onclick: () => this.goTo(place) }, icon('go'), place.member ? `Rejoindre ${place.label}` : 'Y aller') : '');
+  },
+
+  // ------------------------------------------------------------------ guidage
+
+  get locating() { return !this.from && this.geo.status === 'locating'; },
+
+  /** D'où l'on part : le lieu choisi, sinon le GPS, sinon rien. */
+  origin() {
+    if (this.from) return this.from;
+    const p = this.geo.position;
+    return p && this.geo.status === 'active' ? { lon: p.lon, lat: p.lat, label: 'votre position' } : null;
+  },
+
+  goTo(to) {
+    if (!to || !this.network) { this.toast('Le guidage n’est pas encore chargé.'); return; }
+    this.trip = { to, plan: null, step: 0, open: false, anyway: false, off: 0 };
+    this.selected = null;
+    this.map.select(null);
+    this.toMap();
+    if (!this.origin()) this.locate({ quiet: true });
+    this.replan({ fit: true });
+  },
+
+  saveTrip() {
+    const { lon, lat, lifts, label, village } = this.trip?.to ?? {};
+    // La position d'un membre du groupe n'est pas gardée : elle ne vaut que sur le moment.
+    const keep = this.trip && !this.trip.to.member;
+    this.settings.update({ trip: keep ? { day: today(), to: { lon, lat, lifts, label, village }, from: this.from } : null });
+  },
+
+  replan({ fit = false } = {}) {
+    const { trip } = this;
+    if (trip) {
+      const from = this.origin();
+      trip.step = 0;
+      trip.off = 0;
+      trip.plan = from && this.network.plan({ from, to: trip.to, byId: this.status.byId, maxLevel: this.settings.get('maxLevel'), anyway: trip.anyway });
+    }
+    const steps = trip?.plan?.steps ?? [];
+    this.saveTrip();
+    this.pinGoal(trip?.to);
+    this.map.setPin('from', trip && this.from && !this.from.lifts ? this.from : null);
+    this.renderCard();
+    // Après le rendu : la vue se cadre au-dessus du panneau, dont la hauteur vient de changer.
+    requestAnimationFrame(() => { this.measure(); this.map.setRoute(steps, { fit }); });
+  },
+
+  endTrip() {
+    this.trip = null;
+    this.from = null;
+    this.picking = false;
+    this.replan();
+  },
+
+  setStart(place) {
+    this.from = place;
+    this.picking = false;
+    if (this.trip) { this.toMap(); this.replan({ fit: true }); }
+    if (this.tab === 'aller') this.renderSheet();
+  },
+
+  startFromGps() {
+    this.from = null;
+    if (!this.origin()) this.locate({ quiet: true });
+    this.setStart(null);
+  },
+
+  pickStartOnMap() {
+    this.picking = true;
+    this.toMap();
+    this.toast('Touchez votre point de départ sur la carte.');
+  },
+
+  setLevel(level) {
+    this.settings.update({ maxLevel: level });
+    if (this.trip) this.replan({ fit: true });
+    if (this.tab === 'aller') this.renderSheet();
+  },
+
+  planAnyway() { this.trip.anyway = true; this.replan({ fit: true }); },
+  toggleTrip() { this.trip.open = !this.trip.open; this.renderTrip(); },
+
+  renderTrip() {
+    const node = $('trip');
+    node.hidden = !this.trip || Boolean(this.selected);
+    if (node.hidden) return;
+    const { scrollTop } = node;
+    node.replaceChildren(...tripView(this).flat(3).filter(Boolean));
+    node.scrollTop = scrollTop;
+  },
+
+  /** Suit le skieur : étape en cours, sortie du tracé, arrivée. */
+  followTrip(position) {
+    const { trip } = this;
+    if (!trip || this.from) return;
+    if (!trip.plan || trip.plan.problem === 'far-start') { this.replan({ fit: true }); return; }
+    const { steps } = trip.plan;
+    if (!steps?.length) return;
+
+    const end = steps.at(-1).line.at(-1);
+    const { step, gap } = progress(steps, position.lon, position.lat, trip.step);
+    if (step >= steps.length - 1 && distanceMeters(position.lon, position.lat, end[0], end[1]) < ARRIVED_M) {
+      this.toast(`Vous êtes arrivé : ${trip.to.label}.`);
+      this.endTrip();
+      return;
+    }
+    trip.off = gap > Math.max(OFF_ROUTE_M, (position.accuracy ?? 0) * 2) ? trip.off + 1 : 0;
+    if (trip.off >= OFF_ROUTE_FIXES) {
+      this.replan();
+      this.toast('Vous avez quitté le trajet : le voici recalculé.');
+    } else if (step !== trip.step) {
+      trip.step = step;
+      trip.open = false; // en route, seule la suite compte
+      this.map.setStep(step);
+      this.renderTrip();
+    }
+  },
+
+  /** Une remontée ou une piste du trajet a fermé entre-temps. */
+  checkTripStatus() {
+    const { trip } = this;
+    if (!trip?.plan || trip.anyway || !this.status.data) return;
+    if (trip.plan.problem) { this.replan(); return; }
+    const ahead = trip.plan.steps.slice(trip.step);
+    const changed = ahead.find((s) => s.id && this.status.byId.get(s.id)?.status !== s.item.status);
+    if (!changed) return;
+    const shut = ['CLOSED', 'STOPPED', 'DELAYED'].includes(this.status.byId.get(changed.id)?.status);
+    this.replan();
+    if (shut) this.toast(`${shortName(changed.item)} n’est plus ouvert : trajet recalculé.`);
   },
 
   // ------------------------------------------------------------------ webcams
 
-  openWebcam(cam) {
-    $('viewer-title').textContent = `${cam.name} · ${cam.sector}`;
-    $('viewer-out').href = cam.page;
-    $('viewer-frame').replaceChildren(h('iframe', { src: cam.page, title: `Webcam ${cam.name}`, allow: 'fullscreen', allowfullscreen: true }));
+  openWebcam(cam, shot) {
+    if (!shot) return;
+    $('viewer-title').textContent = cam.name;
     $('viewer').showModal();
+    this.viewer.open(shot.image, `Panorama ${cam.name}`);
+    $('viewer-frame').focus();
     // Une entrée d'historique, pour que le bouton retour du téléphone ferme la webcam.
     history.pushState({ viewer: true }, '');
   },
 
   // ------------------------------------------------------------------ position
 
-  locate() {
+  /** `quiet` : on a besoin de la position, sans recentrer la carte dessus. */
+  locate({ quiet = false } = {}) {
     if (this.geo.position && this.geo.status === 'active') {
-      this.map.setFollowing(true);
-      this.map.goTo(this.geo.position.lon, this.geo.position.lat);
+      if (!quiet) this.centerOn(this.geo.position);
       return;
     }
-    this.centerOnFix = true;
+    this.centerOnFix = !quiet;
     this.settings.update({ locate: true });
     if (this.geo.status === 'denied' || this.geo.status === 'error') this.geo.stop();
     this.geo.start();
+  },
+
+  centerOn({ lon, lat }) {
+    const { villages } = this.config;
+    const km = Math.min(...villages.map((v) => distanceMeters(lon, lat, v.lon, v.lat))) / 1000;
+    // De chez soi, centrer la carte n'afficherait que du vide.
+    if (km > 12) { this.toast(`Vous êtes à ${Math.round(km)} km de la station.`); return; }
+    this.map.setFollowing(true);
+    this.map.goTo(lon, lat);
   },
 
   onPosition(position) {
     this.map.setPosition(position);
     if (this.centerOnFix) {
       this.centerOnFix = false;
-      this.map.setFollowing(true);
-      this.map.goTo(position.lon, position.lat);
+      this.centerOn(position);
     }
+    this.followTrip(position);
+    // La liste des remontées proches suit le skieur, sans se redessiner à chaque seconde.
+    if (this.tab === 'aller' && Date.now() - (this.goAt ?? 0) > 10000) { this.goAt = Date.now(); this.renderSheet(); }
     if (this.sharing) this.group.share(position, this.settings.get('memberName'));
     this.renderLive();
   },
@@ -243,7 +445,7 @@ const app = {
     this.toMap();
     this.map.setFollowing(false);
     this.map.goTo(m.lon, m.lat);
-    this.toast(`${m.name} · ${this.memberText(m)}`);
+    setTimeout(() => this.select(this.memberPlace(m))); // après le changement d'onglet
   },
 
   onGroup() {
@@ -291,9 +493,12 @@ async function boot() {
   const firstStatus = app.status.start();
 
   $('age').addEventListener('click', () => { $('age').textContent = 'Actualisation…'; app.status.refresh(); });
+  app.viewer = new PanViewer($('viewer-frame'));
+  $('viewer-plus').addEventListener('click', () => app.viewer.zoom(1.6));
+  $('viewer-minus').addEventListener('click', () => app.viewer.zoom(1 / 1.6));
   $('viewer-close').addEventListener('click', () => $('viewer').close());
   $('viewer').addEventListener('close', () => {
-    $('viewer-frame').replaceChildren();
+    app.viewer.close();
     if (history.state?.viewer) history.back();
   });
   window.addEventListener('popstate', () => { if (!history.state?.viewer) $('viewer').close(); });
@@ -302,8 +507,11 @@ async function boot() {
   app.geo.addEventListener('position', ({ detail }) => { if (app.map) app.onPosition(detail); });
   app.geo.addEventListener('status', ({ detail }) => {
     app.renderLocate();
+    // Refusée une fois, on ne la redemande pas à chaque ouverture : seulement sur un appui.
+    if (detail.status === 'denied') app.settings.update({ locate: false });
     if (['denied', 'imprecise', 'unsupported', 'error'].includes(detail.status)) app.toast(detail.message);
-    if (app.tab === 'groupe') app.renderSheet();
+    if (['groupe', 'aller'].includes(app.tab)) app.renderSheet();
+    if (app.trip && !app.trip.plan) app.renderTrip();
   });
 
   const code = app.settings.get('groupCode');
@@ -324,8 +532,31 @@ async function boot() {
     bounds: app.config.domain.bounds,
     basemap: app.settings.get('basemap'),
     domain: await json('data/domain.json'),
+    villages: app.config.villages,
   });
-  app.map.addEventListener('pick', ({ detail }) => app.pick(detail.id));
+  // Place prise par les panneaux, pour que rien d'utile ne se glisse dessous.
+  const inset = { top: 60, bottom: 80, left: 0, tools: 250 };
+  app.measure = () => {
+    const panel = $('dock-panel').offsetHeight;
+    const wide = window.innerWidth >= 900;
+    Object.assign(inset, {
+      top: document.querySelector('.strip').offsetHeight,
+      bottom: document.querySelector('.tabs').offsetHeight + (wide ? 0 : panel) + 12,
+      tools: document.querySelector('.tabs').offsetHeight + document.querySelector('.dock').offsetHeight + 12,
+      left: wide && !$('sheet').hidden ? $('sheet').offsetWidth : 0,
+    });
+    app.map.layoutVillages();
+  };
+  app.map.inset = () => inset;
+  const watcher = new ResizeObserver(app.measure);
+  for (const node of [$('dock-panel'), $('sheet'), $('map')]) watcher.observe(node);
+  app.measure();
+
+  app.map.addEventListener('pick', ({ detail }) => app.pick(detail));
+  app.map.addEventListener('village', ({ detail }) => {
+    const place = app.villagePlace(detail);
+    if (app.picking) app.setStart(place); else app.select(place);
+  });
   app.map.addEventListener('member', ({ detail }) => app.showMember(detail.id));
   app.map.addEventListener('follow', () => app.renderLocate());
 
@@ -344,9 +575,16 @@ async function boot() {
   $('btn-locate').addEventListener('click', () => app.locate());
 
   if (app.settings.get('locate') || app.sharing) app.geo.start();
+  const network = Promise.all([json('data/network.json'), fetch('data/altitudes.bin').then((r) => (r.ok ? r.arrayBuffer() : null))]);
   await firstStatus;
   app.onStatus();
   app.onGroup();
+
+  const [graph, heights] = await network;
+  app.network = new Network(graph, heights && new Int16Array(heights));
+  const trip = app.settings.get('trip');
+  if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); }
+  if (app.tab === 'aller') app.renderSheet();
 
   // Les trois panoramas sont prêts avant qu'on ne les demande.
   if (!navigator.connection?.saveData) {

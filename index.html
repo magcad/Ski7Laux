@@ -32,6 +32,10 @@
   <symbol id="i-domain" viewBox="0 0 24 24"><path class="s" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M8 15.500l3-5 2 3 1.200-1.800 2 3.800z"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path class="s" d="m12 3 9 5-9 5-9-5zM3.500 12.500 12 17l8.500-4.500M3.500 16.500 12 21l8.500-4.500"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path class="s" d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path class="s" d="M3.500 11.500 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path class="s" d="m20.500 3.500-7 17-3-7-7-3z"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><circle class="s" cx="13" cy="4.500" r="1.800"/><path class="s" d="m9 21 2.500-6.500L9.500 12l1-4 3.500 1 1.500 2.500 2.500 1M14 21l-1-4.500-1.500-2M7 11.500l3.500-3.500"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><circle class="s" cx="10.500" cy="10.500" r="6.500"/><path class="s" d="m15.500 15.500 5 5M10.500 7.800v5.400M7.800 10.500h5.400"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path class="s" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
 </svg>
 
@@ -44,13 +48,21 @@
   <button class="age" id="age" type="button">Chargement…</button>
 </header>
 
+<div class="dock">
+<div class="dock__tools">
+<a class="go" id="btn-go" href="#/aller"><svg class="ico"><use href="#i-go"/></svg>Où aller ?</a>
 <div class="rail">
   <button class="rail__btn" id="btn-basemap" type="button" aria-label="Passer en photo aérienne"><svg class="ico"><use href="#i-layers"/></svg></button>
   <button class="rail__btn" id="btn-domain" type="button" aria-label="Voir tout le domaine"><svg class="ico"><use href="#i-domain"/></svg></button>
   <button class="rail__btn" id="btn-locate" type="button" aria-label="Me localiser" aria-pressed="false"><svg class="ico"><use href="#i-locate"/></svg></button>
 </div>
 
+</div>
+<div class="dock__panel" id="dock-panel">
 <section class="card" id="card" aria-live="polite" hidden></section>
+<section class="trip" id="trip" aria-label="Trajet" hidden></section>
+</div>
+</div>
 
 <section class="sheet" id="sheet" aria-labelledby="sheet-title" hidden>
   <header class="sheet__head">
@@ -71,10 +83,12 @@
 <dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
   <header class="viewer__head">
     <h2 id="viewer-title"></h2>
-    <a class="iconbtn" id="viewer-out" target="_blank" rel="noopener" aria-label="Ouvrir sur Skaping"><svg class="ico"><use href="#i-out"/></svg></a>
+    <button class="iconbtn" id="viewer-minus" type="button" aria-label="Réduire"><svg class="ico"><path class="s" d="M5 12h14"/></svg></button>
+    <button class="iconbtn" id="viewer-plus" type="button" aria-label="Agrandir"><svg class="ico"><path class="s" d="M5 12h14M12 5v14"/></svg></button>
     <button class="iconbtn" id="viewer-close" type="button" aria-label="Fermer la webcam"><svg class="ico"><use href="#i-close"/></svg></button>
   </header>
-  <div class="viewer__frame" id="viewer-frame"></div>
+  <div class="viewer__frame" id="viewer-frame" tabindex="0" role="application" aria-label="Panorama : glissez pour vous déplacer, écartez deux doigts pour agrandir"></div>
+  <p class="viewer__credit">Images Skaping</p>
 </dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>

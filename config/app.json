@@ -1,9 +1,14 @@
 {
   "domain": {
     "name": "Les 7 Laux",
-    "bounds": [[5.9915, 45.2395], [6.0565, 45.2785]],
+    "bounds": [[5.9905, 45.2415], [6.0575, 45.2775]],
     "official_page": "https://www.les7laux.com/hiver/ski-alpin-nordique-autres-glisses/ski/infos-pistes/"
   },
+  "villages": [
+    { "name": "Prapoutel", "lon": 5.9952, "lat": 45.2566, "altitude": 1335, "lifts": ["1555", "1556"] },
+    { "name": "Pipay", "lon": 6.0156, "lat": 45.2645, "altitude": 1563, "lifts": ["1501"] },
+    { "name": "Le Pleynet", "lon": 6.0547, "lat": 45.2712, "altitude": 1455, "lifts": ["1522", "1524"] }
+  ],
   "status": {
     "url": "data/status.json",
     "refresh_s": 120,

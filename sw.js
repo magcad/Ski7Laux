@@ -4,16 +4,17 @@
 // Seule exception, les tuiles IGN : elles ne changent pas d'une journée à l'autre, on les
 // sert depuis la réserve. Une carte déjà vue reste donc visible hors réseau.
 
-const CACHE = 'ski7laux-2026-12-25.1';
+const CACHE = 'ski7laux-2026-12-25.2';
 const TILES = 'ski7laux-tuiles-1';
 const MAX_TILES = 1500;
 
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icon.svg',
-  'src/main.js', 'src/dom.js', 'src/geo.js', 'src/group.js', 'src/map.js', 'src/mqtt.js',
-  'src/panels.js', 'src/settings.js', 'src/status.js', 'src/version.js',
+  'src/main.js', 'src/dom.js', 'src/geo.js', 'src/group.js', 'src/guide.js', 'src/map.js', 'src/mqtt.js',
+  'src/panels.js', 'src/route.js', 'src/settings.js', 'src/status.js', 'src/version.js', 'src/viewer.js',
   'vendor/maplibre-gl.css', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-shared.js', 'vendor/maplibre-gl-worker.js',
   'config/app.json', 'data/domain.json', 'data/status.json',
+  'data/network.json', 'data/altitudes.bin', 'data/decor.json', 'data/relief.webp',
 ];
 
 self.addEventListener('install', (event) => {

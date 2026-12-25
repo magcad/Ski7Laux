@@ -10,11 +10,9 @@ from __future__ import annotations
 
 import math
 import sys
-import urllib.parse
 
-import json
 
-from common import CACHE_DIR, CONFIG_DIR, DATA_DIR, download, read_json, write_json
+from common import CACHE_DIR, CONFIG_DIR, DATA_DIR, overpass, read_json, write_json
 
 BBOX = "45.235,5.985,45.285,6.065"
 QUERY = f'[out:json][timeout:60];(way["piste:type"]({BBOX});way["aerialway"]({BBOX}););out tags geom;'
@@ -65,8 +63,7 @@ def crossing(line, other):
 def main() -> int:
     cache = CACHE_DIR / "osm.json"
     if "--refresh" in sys.argv or not cache.exists():
-        body = urllib.parse.urlencode({"data": QUERY}).encode()
-        write_json(cache, json.loads(download("https://overpass-api.de/api/interpreter", body, 120)), compact=True)
+        write_json(cache, overpass(QUERY), compact=True)
 
     ways = {}
     for el in read_json(cache)["elements"]:

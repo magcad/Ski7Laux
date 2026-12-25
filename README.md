@@ -1,7 +1,7 @@
 # Ski7Laux
 
 Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouvertes, les
-**3 webcams**, et la **position de votre groupe** sur la carte.
+**3 webcams**, la **position de votre groupe**, et le **trajet à suivre** pour aller où vous voulez.
 
 👉 **[magcad.github.io/Ski7Laux](https://magcad.github.io/Ski7Laux/)**
 
@@ -11,11 +11,15 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
 ## Ce que fait l'application
 
 - **Bandeau permanent** : remontées ouvertes, pistes ouvertes, risque d'avalanche, âge du relevé.
-- **Carte** : fond IGN (plan ou photo). Trait plein : piste ouverte. Trait fin : ouverture
+- **Carte** : fond d'hiver dessiné pour le ski, ou photo aérienne. Les trois villages restent
+  toujours à l'écran, avec une flèche quand ils sont hors champ. Trait plein : piste ouverte. Trait fin : ouverture
   prévue. Pointillé gris : fermée. Un appui sur une piste ou une remontée ouvre sa fiche.
 - **Remontées** et **Pistes** : listes par secteur, filtres « ouvertes » et par couleur.
 - **Webcams** : Bouquetins, Grand Cerf et Oursière sur un seul écran, avec l'âge de chaque
-  image. « Direct » ouvre la caméra en plein écran.
+  image. Un appui l'ouvre en grand : on glisse pour se déplacer, on pince pour agrandir.
+- **Où aller ?** : les remontées proches, et le trajet étape par étape vers un village, une
+  personne du groupe ou n'importe quel point touché sur la carte. Il suit le GPS et se
+  recalcule si l'on s'en écarte ou si une remontée du trajet ferme.
 - **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres.
 - Fonctionne hors réseau avec le dernier état connu et les cartes déjà vues.
 
@@ -30,6 +34,9 @@ config/app.json           webcams, relais du groupe, fréquence d'actualisation
 config/pistes.json        rapprochement tracés OpenStreetMap ↔ bulletin officiel
 data/status.json          états et webcams, réécrit par le workflow
 data/domain.json          tracés des pistes et remontées
+data/network.json         réseau orienté du guidage, avec altitudes
+data/altitudes.bin        grille d'altitudes du domaine
+data/relief.webp          fond de carte d'hiver ; decor.json : routes et bâtiments
 tools/                    relevé, construction des tracés, serveur local (Python seul)
 test/                     node --test test/
 .github/workflows/        relevé automatique, de novembre à avril
@@ -42,7 +49,7 @@ test/                     node --test test/
 | États, horaires, avalanche | Flux du plan interactif officiel, `infomontagne.les7laux.com` |
 | Webcams | Skaping |
 | Tracés | © les contributeurs d'OpenStreetMap, licence ODbL |
-| Fonds de carte | IGN Géoplateforme, Etalab 2.0 |
+| Relief, altitudes, forêts, photo aérienne | IGN Géoplateforme (RGE ALTI, BD TOPO), Etalab 2.0 |
 
 Le bulletin et Skaping n'envoient pas d'en-tête CORS, la page ne peut donc pas les lire
 elle-même. `status.yml` les relève toutes les 10 minutes environ et commite le résultat.
@@ -55,6 +62,21 @@ Limites connues des tracés :
   la liste, pas sur la carte ;
 - la limite entre parties inférieure et supérieure est **estimée** pour Armillaire, Clapierre
   et Mataru (`approx` dans `config/pistes.json`).
+
+## Guidage
+
+La carte est plate, la montagne non. Le trajet se calcule donc sur un réseau **orienté** : une
+remontée ne fait que monter, une piste ne fait que descendre, et chaque point porte son
+altitude IGN. Un lieu proche mais plus haut n'est proposé que par la remontée qui y mène.
+
+- Seuls les éléments ouverts comptent, et une remontée qui fermerait avant l'arrivée est
+  exclue. Station fermée, le trajet se fonde sur les ouvertures prévues, et le dit.
+- La difficulté maximale se choisit (bleue par défaut) ; l'application signale une piste plus
+  difficile qui ferait gagner au moins un quart d'heure.
+- Les itinéraires Freeski et le snowpark sont exclus.
+- Les durées sont des **estimations** : vitesse d'un skieur tranquille, quatre minutes par
+  remontée pour l'attente. Elles ignorent l'affluence réelle.
+- Les raccords entre pistes sont déduits d'OpenStreetMap et du relief, pas relevés sur place.
 
 ## Positions du groupe
 
@@ -77,6 +99,8 @@ python tools/serve.py                    # http://localhost:8124
 node --test test/                        # vérifications
 python tools/fetch_status.py --force     # relevé immédiat
 python tools/build_domain.py --refresh   # reconstruit les tracés depuis OpenStreetMap
+python tools/build_relief.py --refresh   # fond de carte (numpy, scipy, Pillow)
+python tools/build_network.py            # réseau du guidage, après les deux précédents
 ```
 
 À chaque déploiement, incrémenter la version dans `src/version.js` **et** `sw.js`. Le workflow
