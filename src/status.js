@@ -55,6 +55,10 @@ const GROOMING = {
 export const groomingLabel = (item) => (item?.grooming === 'NOT_GROOMED' && item.status !== 'OPEN'
   ? '' : GROOMING[item?.grooming] ?? '');
 
+/** Travaillée depuis la veille au soir. Damée il y a 48 h, elle a eu le temps de se défaire. */
+const FRESH_GROOMING = ['GROOMED', 'PARTIALLY_GROOMED', 'MORNING_GROOMED', 'EVENING_GROOMED'];
+export const isGroomed = (item) => FRESH_GROOMING.includes(item?.grooming);
+
 /** « TSD Bouquetins » → « Bouquetins » : le sigle est redit par le type. */
 export const shortName = (item) => item.name.replace(/^(TSDC|TSD|TSF|TK)\s+/, '');
 
@@ -74,7 +78,7 @@ const rank = (list, value) => { const i = list.indexOf(value); return i < 0 ? li
  * Éléments groupés par secteur, filtrés. `kind` : 'lifts' ou 'trails'.
  * Les remontées sont triées par état ; les pistes par difficulté, puis par état.
  */
-export function groupBySector(status, kind, { openOnly = false, level = null } = {}) {
+export function groupBySector(status, kind, { openOnly = false, level = null, groomed = false } = {}) {
   const items = (status?.items ?? []).filter((i) => i.kind === kind && i.sector !== ACTIVITIES);
   const sectors = [...new Set(items.map((i) => i.sector))]
     .sort((a, b) => rank(SECTOR_ORDER, a) - rank(SECTOR_ORDER, b));
@@ -89,7 +93,7 @@ export function groupBySector(status, kind, { openOnly = false, level = null } =
       open: all.filter((i) => i.status === 'OPEN').length,
       total: all.length,
       items: all
-        .filter((i) => (!openOnly || i.status === 'OPEN') && (!level || i.level === level))
+        .filter((i) => (!openOnly || i.status === 'OPEN') && (!level || i.level === level) && (!groomed || isGroomed(i)))
         .sort((a, b) => (kind === 'trails' && byLevel(a, b)) || byTone(a, b) || byName(a, b)),
     };
   }).filter((sector) => sector.items.length);

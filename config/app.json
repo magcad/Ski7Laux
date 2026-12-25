@@ -19,6 +19,13 @@
     { "id": "grand-cerf", "name": "Grand Cerf", "sector": "Pipay", "page": "https://www.skaping.com/les7laux/pipay/grand-cerf" },
     { "id": "oursiere", "name": "Oursière", "sector": "Le Pleynet", "page": "https://www.skaping.com/les7laux/pleynet/oursiere" }
   ],
+  "weather": {
+    "url": "https://api.open-meteo.com/v1/forecast",
+    "points": [
+      { "name": "Sommets", "altitude": 2300, "lon": 6.0215, "lat": 45.2465 },
+      { "name": "Villages", "altitude": 1450, "lon": 6.0156, "lat": 45.2645 }
+    ]
+  },
   "group": {
     "brokers": ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"],
     "expiry_s": 10800

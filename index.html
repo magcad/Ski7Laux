@@ -39,6 +39,14 @@
   <symbol id="i-chat" viewBox="0 0 24 24"><path class="s" d="M5 4.500h14A1.500 1.500 0 0 1 20.500 6v9a1.500 1.500 0 0 1-1.500 1.500h-7L7 20.500v-4H5A1.500 1.500 0 0 1 3.500 15V6A1.500 1.500 0 0 1 5 4.500zM8 9h8M8 12.500h5"/></symbol>
   <symbol id="i-speed" viewBox="0 0 24 24"><path class="s" d="M4.500 18.500a9 9 0 1 1 15 0M12 14.500l4-5"/><circle cx="12" cy="14.500" r="1.800" fill="currentColor"/></symbol>
   <symbol id="i-pocket" viewBox="0 0 24 24"><path class="s" d="M4 5h16v8a8 8 0 0 1-16 0zM4 9h16M9.500 13.500l2.500 2 2.500-2"/></symbol>
+  <symbol id="i-day" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="8.500"/><path class="s" d="M12 7v5l3.500 2"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="4.200"/><path class="s" d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/></symbol>
+  <symbol id="i-suncloud" viewBox="0 0 24 24"><path class="s" d="M8 3v1.500M2.500 9H4M4 5l1.100 1.100M12.100 6.100 13 5M5.500 11A3.500 3.500 0 1 1 11.300 8M9 20a3.800 3.800 0 0 1-.3-7.600 5 5 0 0 1 9.500 1.100A3.300 3.300 0 0 1 18 20z"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path class="s" d="M7 18.500a4.300 4.300 0 0 1-.4-8.600 5.700 5.700 0 0 1 10.900 1.200 3.800 3.800 0 0 1-.2 7.400z"/></symbol>
+  <symbol id="i-fog" viewBox="0 0 24 24"><path class="s" d="M4 8h12M8 12h12M4 16h10M17 16h3M19 8h1M4 12h1"/></symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24"><path class="s" d="M7 14.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.600 1.200 3.500 3.500 0 0 1-.2 6.800zM8 18l-1 2.500M12.500 18l-1 2.500M17 18l-1 2.500"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path class="s" d="M7 13.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.600 1.200 3.500 3.500 0 0 1-.2 6.800zM7.500 17.500h.01M12 17.500h.01M16.500 17.500h.01M9.700 21h.01M14.300 21h.01"/></symbol>
+  <symbol id="i-storm" viewBox="0 0 24 24"><path class="s" d="M7 14.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.600 1.200 3.500 3.500 0 0 1-.2 6.800M12.500 11.500l-2.500 4.500h4l-2.500 4.500"/></symbol>
   <symbol id="i-expand" viewBox="0 0 24 24"><circle class="s" cx="10.500" cy="10.500" r="6.500"/><path class="s" d="m15.500 15.500 5 5M10.500 7.800v5.400M7.800 10.500h5.400"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path class="s" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
 </svg>
@@ -48,7 +56,7 @@
 <header class="strip">
   <a class="count" id="count-lifts" href="#/remontees"><svg class="ico"><use href="#i-lift"/></svg><span class="count__text"><b>—</b><small>remontées</small></span></a>
   <a class="count" id="count-trails" href="#/pistes"><svg class="ico"><use href="#i-piste"/></svg><span class="count__text"><b>—</b><small>pistes</small></span></a>
-  <div class="risk" id="risk" hidden><b></b><small>avalanche</small></div>
+  <a class="risk" id="risk" href="#/journee" hidden><b></b><small>avalanche</small></a>
   <button class="age" id="age" type="button">Chargement…</button>
 </header>
 
@@ -59,6 +67,7 @@
 <div class="launch">
   <button class="go go--speed" id="btn-pocket" type="button" hidden><svg class="ico"><use href="#i-pocket"/></svg>Mode poche</button>
   <button class="go go--speed" id="btn-speed" type="button"><svg class="ico"><use href="#i-speed"/></svg>Vitesse</button>
+  <a class="go go--speed" id="btn-day" href="#/journee"><svg class="ico"><use href="#i-day"/></svg><span id="day-label">Ma journée</span></a>
   <a class="go" id="btn-go" href="#/aller"><svg class="ico"><use href="#i-go"/></svg>Où aller ?</a>
 </div>
 <div class="rail">

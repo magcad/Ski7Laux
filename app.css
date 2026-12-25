@@ -347,7 +347,8 @@ body:has(.trip:not([hidden])) #btn-go { display: none; }
 .pocket__text { display: grid; gap: .8rem; }
 .pocket__text b { font-size: 1.6rem; }
 #pocket-state { color: var(--open); font-size: 1.1rem; }
-#pocket-warn { color: var(--planned); }
+#pocket-warn, #pocket-home { color: var(--planned); }
+#pocket-home { font-size: 1.1rem; }
 .pocket .hold { background-image: linear-gradient(90deg, #4a5b69 50%, #1b242c 50%) !important; }
 .pocket.is-dim > * { opacity: .22; transition: opacity 1s; }
 .go[hidden] { display: none; }
@@ -491,3 +492,43 @@ body:has(.trip:not([hidden])) #btn-go { display: none; }
 }
 @media (max-width: 359px) { .risk small, .count small { font-size: .62rem; } .count { padding: 0 .4rem; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ------------------------------------------------------------- ma journée */
+
+.risk { color: var(--text); text-decoration: none; }
+#btn-day { text-decoration: none; }
+#btn-day[data-tone="warn"] { background: var(--planned); border-color: var(--planned); color: #2b1d00; }
+#btn-day[data-tone="late"] { background: #c22f2f; border-color: #c22f2f; color: #fff; }
+/* En route, seule l'heure de rentrer mérite sa place sur la carte. */
+.is-running #btn-day[data-tone=""] { display: none; }
+.sheet[data-tab="journee"] .sheet__body { gap: 1.6rem; }
+.sheet[data-tab="journee"] .sector { display: grid; gap: .7rem; min-width: 0; }
+.sheet[data-tab="journee"] .sector h2 { padding: 0; }
+.back { display: grid; gap: .2rem; padding: .8rem 1rem; background: var(--surface-2); border-radius: var(--r-md); border-left: 5px solid var(--open); }
+.back b { font-size: 1.3rem; line-height: 1.25; }
+.back p { color: var(--muted); }
+.back[data-tone="warn"] { border-color: var(--planned); }
+.back[data-tone="late"] { border-color: var(--closed); }
+.notice { padding: .6rem .8rem; background: var(--surface-2); border-radius: var(--r-sm); }
+.notice--warn { color: var(--planned); }
+.sky { min-width: 0; }
+.sky h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0; font-size: .95rem; }
+.sky__hours {
+  display: flex; gap: .3rem; margin: .3rem -1rem 0; padding: 0 1rem; overflow-x: auto; list-style: none; scrollbar-width: none;
+}
+.sky__hours li {
+  flex: 1 0 66px; display: grid; justify-items: center; gap: 1px; padding: .45rem .2rem;
+  background: var(--surface); border-radius: var(--r-sm); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sky__hours b { font-size: 1.15rem; }
+.sky__hours small { font-size: .74rem; }
+.sky__icon { color: #c9d6e0; }
+.sky__icon .ico { width: 26px; height: 26px; }
+.sky__icon[data-sky="sun"], .sky__icon[data-sky="suncloud"] { color: var(--planned); }
+.sky__icon[data-sky="snow"], .sky__snow { color: var(--accent); }
+.figs--pair { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 1fr; }
+.is-groomed { color: var(--accent); }
+.spotmark { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid #fff; background: #a8480b; }
+.spotmark[data-kind="wc"] { background: #5746af; }
+.spotmark[data-kind="parking"] { background: #1f4fa3; }
+.spotmark[data-kind="rescue"] { background: #0b7d45; }

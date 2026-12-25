@@ -4,17 +4,17 @@
 // Seule exception, les tuiles IGN : elles ne changent pas d'une journée à l'autre, on les
 // sert depuis la réserve. Une carte déjà vue reste donc visible hors réseau.
 
-const CACHE = 'ski7laux-2026-12-25.7';
+const CACHE = 'ski7laux-2026-12-25.8';
 const TILES = 'ski7laux-tuiles-1';
 const MAX_TILES = 1500;
 
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icon.svg',
   'src/main.js', 'src/dom.js', 'src/geo.js', 'src/group.js', 'src/guide.js', 'src/map.js', 'src/mqtt.js',
-  'src/descent.js', 'src/feedback.js', 'src/hold.js', 'src/pace.js', 'src/pocket.js', 'src/speed.js', 'src/panels.js', 'src/route.js', 'src/settings.js', 'src/status.js', 'src/version.js', 'src/viewer.js',
+  'src/dayview.js', 'src/descent.js', 'src/feedback.js', 'src/hold.js', 'src/journal.js', 'src/pace.js', 'src/pocket.js', 'src/speed.js', 'src/panels.js', 'src/route.js', 'src/settings.js', 'src/status.js', 'src/version.js', 'src/viewer.js', 'src/weather.js',
   'vendor/maplibre-gl.css', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-shared.js', 'vendor/maplibre-gl-worker.js',
   'config/app.json', 'data/domain.json', 'data/status.json',
-  'data/network.json', 'data/altitudes.bin', 'data/decor.json', 'data/relief.webp', 'data/alentours.webp',
+  'data/network.json', 'data/altitudes.bin', 'data/decor.json', 'data/places.json', 'data/relief.webp', 'data/alentours.webp',
 ];
 
 self.addEventListener('install', (event) => {

@@ -28,6 +28,13 @@ const PHOTO_LAYERS = ['fond-photo'];
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const MAX_PIXEL_RATIO = 2; // au-delà, le téléphone chauffe sans que l'œil y gagne
 const LABEL_ZOOM = 13.4;
+const SPOT_ZOOM = 13.7;    // de plus loin, les villages ne seraient plus qu'un tas de pastilles
+const SPOTS = { // couleur et dessin de chaque sorte de lieu, sur une case de 24
+  rescue: { color: '#0b7d45', path: 'M12 7v10M7 12h10', width: 3.4 },
+  food: { color: '#a8480b', path: 'M9 6v12M6.8 6v3.6a2.2 2.2 0 0 0 4.400 0V6M15.800 18V6c-1.800.8-2.400 3-2.400 6.400h2.400', width: 1.7 },
+  wc: { color: '#5746af', text: 'WC' },
+  parking: { color: '#1f4fa3', text: 'P' },
+};
 const ROUTE_COLOR = '#ff6a00';
 const DIMMED = { // couches atténuées pendant un guidage, et leur opacité normale
   'pistes-fermees': 0.9, 'pistes-bord': 0.92, 'pistes-prevues': 1, 'pistes-ouvertes': 1, 'remontees-bord': 0.9, remontees: 1,
@@ -50,6 +57,7 @@ function buildStyle(basemap) {
       decor: { type: 'geojson', data: new URL('../data/decor.json', import.meta.url).href },
       domain: { type: 'geojson', data: EMPTY, attribution: ATTRIBUTION },
       accuracy: { type: 'geojson', data: EMPTY },
+      spots: { type: 'geojson', data: EMPTY },
       route: { type: 'geojson', data: EMPTY },
       other: { type: 'geojson', data: EMPTY },
     },
@@ -93,6 +101,10 @@ function buildStyle(basemap) {
           'symbol-placement': 'line', 'symbol-spacing': 420,
           'icon-image': ['get', 'label'], 'icon-rotation-alignment': 'map', 'icon-keep-upright': true, 'icon-padding': 3,
         },
+      },
+      {
+        id: 'lieux', type: 'symbol', source: 'spots', minzoom: SPOT_ZOOM,
+        layout: { 'icon-image': ['concat', 'lieu-', ['get', 'kind']], 'icon-padding': 1, 'symbol-sort-key': ['get', 'rank'] },
       },
       // Bande invisible et large : une piste fait quatre pixels, un doigt en fait quarante.
       lines('touche', ['has', 'id'], { 'line-color': '#000', 'line-opacity': 0, 'line-width': 26 }),
@@ -143,7 +155,7 @@ export function midpoint(line) {
 const el = (tag, className, textContent = '') => Object.assign(document.createElement(tag), { className, textContent });
 
 export class SkiMap extends EventTarget {
-  constructor(container, { bounds, basemap, domain, villages }) {
+  constructor(container, { bounds, basemap, domain, villages, spots = [] }) {
     super();
     this.bounds = bounds;
     this.domain = domain;
@@ -173,6 +185,7 @@ export class SkiMap extends EventTarget {
     // Les crédits s'ouvrent d'eux-mêmes et couvrent le bas de la carte : repliés derrière
     // leur bouton « i », ils restent à un appui.
     this.map.once('load', () => container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
+    this.ready.then(() => this.#placeSpots(spots));
     const tag = () => container.classList.toggle('is-far', this.map.getZoom() < LABEL_ZOOM);
     this.map.on('zoom', tag);
     tag();
@@ -181,10 +194,13 @@ export class SkiMap extends EventTarget {
     // Un geste sur la carte rend la main : on ne ramène pas la vue de force.
     this.map.on('dragstart', () => this.setFollowing(false));
     this.map.on('click', (event) => {
+      const { x, y } = event.point;
+      const [spot] = this.map.getLayer('lieux')
+        ? this.map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['lieux'] }) : [];
       const hits = this.map.getLayer('touche')
         ? this.map.queryRenderedFeatures(event.point, { layers: ['touche'] }) : [];
       const { lng: lon, lat } = event.lngLat;
-      this.dispatchEvent(new CustomEvent('pick', { detail: { id: hits[0]?.properties.id ?? null, lon, lat } }));
+      this.dispatchEvent(new CustomEvent('pick', { detail: { id: hits[0]?.properties.id ?? null, lon, lat, spot: spot?.properties.id ?? null } }));
     });
   }
 
@@ -209,6 +225,35 @@ export class SkiMap extends EventTarget {
     this.map.on('render', () => this.layoutVillages());
   }
 
+  #placeSpots(spots) {
+    const size = 48;
+    const kinds = Object.keys(SPOTS);
+    for (const [kind, { color, path, text, width: line }] of Object.entries(SPOTS)) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+      const ctx = canvas.getContext('2d');
+      Object.assign(ctx, { fillStyle: color, strokeStyle: '#fff', lineWidth: 3, lineCap: 'round', lineJoin: 'round' });
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size / 2 - 2, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      if (text) {
+        Object.assign(ctx, { fillStyle: '#fff', textAlign: 'center', textBaseline: 'middle', font: `700 ${text.length > 1 ? 19 : 29}px system-ui, sans-serif` });
+        ctx.fillText(text, size / 2, size / 2 + 2);
+      } else {
+        ctx.scale(size / 24, size / 24);
+        ctx.lineWidth = line;
+        ctx.stroke(new Path2D(path));
+      }
+      this.map.addImage(`lieu-${kind}`, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+    }
+    this.map.getSource('spots').setData({
+      type: 'FeatureCollection',
+      features: spots.map((s) => ({
+        type: 'Feature', properties: { id: s.id, kind: s.kind, rank: kinds.indexOf(s.kind) }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+      })),
+    });
+  }
+
   layoutVillages() {
     const { clientWidth: w, clientHeight: hgt } = this.container;
     const inset = this.inset?.() ?? { top: 60, bottom: 80, left: 0, tools: 250 };
@@ -229,9 +274,13 @@ export class SkiMap extends EventTarget {
       // En haut à droite, celui des crédits.
       if (y < inset.top + 44) box.right -= 36;
       const x = Math.min(Math.max(p.x, box.left), box.right);
+      // En bas à gauche, les boutons : on passe au-dessus.
+      const above = hgt - (inset.launch?.top ?? 0) - size.h / 2;
+      const lifted = Boolean(inset.launch) && window.innerWidth < 900 && x - size.w / 2 < inset.launch.width && y > above;
+      if (lifted) y = above;
       // Deux villages du même côté : l'un sous l'autre plutôt que l'un sur l'autre.
       for (const q of placed) {
-        if (Math.abs(q.x - x) < (q.w + size.w) / 2 && Math.abs(q.y - y) < size.h + 4) y = q.y + (q.y > hgt / 2 ? -1 : 1) * (size.h + 4);
+        if (Math.abs(q.x - x) < (q.w + size.w) / 2 && Math.abs(q.y - y) < size.h + 4) y = q.y + (lifted || q.y > hgt / 2 ? -1 : 1) * (size.h + 4);
       }
       placed.push({ x, y, w: size.w });
       v.node.style.transform = `translate(${Math.round(x - size.w / 2)}px, ${Math.round(y - size.h / 2)}px)`;

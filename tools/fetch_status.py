@@ -73,7 +73,7 @@ def states(status: dict | None) -> list:
     """Ce qui mérite un commit immédiat : les états, pas les horodatages."""
     if not status:
         return []
-    return [status.get("avalanche"), [[i["id"], i["status"], i["message"], i["hours"]] for i in status.get("items", [])]]
+    return [status.get("avalanche"), [[i["id"], i["status"], i["message"], i["hours"], i["grooming"]] for i in status.get("items", [])]]
 
 
 def main() -> int:

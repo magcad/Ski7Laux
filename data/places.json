@@ -1,0 +1,240 @@
+[
+ {
+  "id": "food-n615170618",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.00212,
+  "lat": 45.25077,
+  "name": "Chalet des Cortillets"
+ },
+ {
+  "id": "food-w63579052",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.0246,
+  "lat": 45.25447,
+  "name": "Chalet des Oudis"
+ },
+ {
+  "id": "food-n4342262856",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.99328,
+  "lat": 45.25631,
+  "name": "La Sierra"
+ },
+ {
+  "id": "food-n4342262861",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.99419,
+  "lat": 45.25639,
+  "name": "Le Rocher Blanc"
+ },
+ {
+  "id": "food-n4342262862",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.99381,
+  "lat": 45.25652,
+  "name": "L'Oustal"
+ },
+ {
+  "id": "food-n7830050924",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.99818,
+  "lat": 45.25652,
+  "name": "Le Kaktuss"
+ },
+ {
+  "id": "food-n4349621177",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.9947,
+  "lat": 45.25661,
+  "name": "Le Saint-Mury"
+ },
+ {
+  "id": "food-n4349621176",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 5.99516,
+  "lat": 45.25671,
+  "name": "La Jasse"
+ },
+ {
+  "id": "food-w63607028",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.01532,
+  "lat": 45.26479,
+  "name": "Le Farinaud"
+ },
+ {
+  "id": "food-n1219343618",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.05596,
+  "lat": 45.2725,
+  "name": "Le Sainbioz"
+ },
+ {
+  "id": "food-n9580376081",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.05566,
+  "lat": 45.27254,
+  "name": "Les Airelles"
+ },
+ {
+  "id": "food-n9580413247",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.05683,
+  "lat": 45.27353,
+  "name": "La Bouriole"
+ },
+ {
+  "id": "food-w525341419",
+  "kind": "food",
+  "type": "Restaurant",
+  "lon": 6.04158,
+  "lat": 45.27578,
+  "name": "Pincerie"
+ },
+ {
+  "id": "parking-w562315679",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.9945,
+  "lat": 45.24774
+ },
+ {
+  "id": "parking-w1351009830",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.99249,
+  "lat": 45.25162
+ },
+ {
+  "id": "parking-w1351009828",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.99248,
+  "lat": 45.25211
+ },
+ {
+  "id": "parking-w1091650303",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.99296,
+  "lat": 45.25384
+ },
+ {
+  "id": "parking-w1351009829",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.9927,
+  "lat": 45.25497
+ },
+ {
+  "id": "parking-w204336881",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.99513,
+  "lat": 45.25687
+ },
+ {
+  "id": "parking-w48425594",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.996,
+  "lat": 45.25741
+ },
+ {
+  "id": "parking-w290744893",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 5.99851,
+  "lat": 45.25779
+ },
+ {
+  "id": "parking-r3485549",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 6.01512,
+  "lat": 45.26672
+ },
+ {
+  "id": "parking-w31669313",
+  "kind": "parking",
+  "type": "Parking",
+  "lon": 6.05541,
+  "lat": 45.27142
+ },
+ {
+  "id": "rescue-n7944507085",
+  "kind": "rescue",
+  "type": "Défibrillateur",
+  "lon": 5.99644,
+  "lat": 45.24541
+ },
+ {
+  "id": "rescue-n4342262858",
+  "kind": "rescue",
+  "type": "Pharmacie",
+  "lon": 5.99404,
+  "lat": 45.25641,
+  "name": "Pharmacie des Sept Laux"
+ },
+ {
+  "id": "rescue-n615173057",
+  "kind": "rescue",
+  "type": "Poste de secours",
+  "lon": 6.01548,
+  "lat": 45.26493
+ },
+ {
+  "id": "rescue-n1708347970",
+  "kind": "rescue",
+  "type": "Défibrillateur",
+  "lon": 6.01545,
+  "lat": 45.26496
+ },
+ {
+  "id": "rescue-n7856253500",
+  "kind": "rescue",
+  "type": "Défibrillateur",
+  "lon": 6.05506,
+  "lat": 45.27088
+ },
+ {
+  "id": "wc-n618396470",
+  "kind": "wc",
+  "type": "Toilettes",
+  "lon": 5.9956,
+  "lat": 45.25674
+ },
+ {
+  "id": "wc-w63578835",
+  "kind": "wc",
+  "type": "Toilettes",
+  "lon": 5.99607,
+  "lat": 45.2571
+ },
+ {
+  "id": "wc-n1708347970",
+  "kind": "wc",
+  "type": "Toilettes",
+  "lon": 6.01545,
+  "lat": 45.26496
+ },
+ {
+  "id": "wc-w313985481",
+  "kind": "wc",
+  "type": "Toilettes",
+  "lon": 6.05502,
+  "lat": 45.27088
+ }
+]

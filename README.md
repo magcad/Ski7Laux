@@ -17,13 +17,18 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
 - **Carte** : fond d'hiver dessiné pour le ski, ou photo aérienne. Les trois villages restent
   toujours à l'écran, avec une flèche quand ils sont hors champ. Trait plein : piste ouverte. Trait fin : ouverture
   prévue. Pointillé gris : fermée. Un appui sur une piste ou une remontée ouvre sa fiche.
-- **Remontées** et **Pistes** : listes par secteur, filtres « ouvertes » et par couleur.
+- **Remontées** et **Pistes** : listes par secteur, filtres « ouvertes », « damées » et par
+  couleur.
 - **Webcams** : Bouquetins, Grand Cerf et Oursière sur un seul écran, avec l'âge de chaque
   image. Un appui l'ouvre en grand : on glisse pour se déplacer, on pince pour agrandir.
 - **Où aller ?** : les remontées proches, et le trajet étape par étape vers un village, une
   personne du groupe ou n'importe quel point touché sur la carte. **Go** lance le trajet :
   l'instruction en cours, ce qui reste à parcourir et la suite s'affichent, et le trajet se recalcule si l'on s'en écarte ou si une remontée ferme.
   « Arrêter le trajet » y met fin.
+- **Ma journée** : l'heure à laquelle repartir pour rentrer à son village avant la fermeture des
+  remontées, la météo en haut et en bas, et le bilan du jour (dénivelé, descentes, remontées).
+- **Lieux pratiques** : restaurants, toilettes, parkings et secours, sur la carte en zoomant, ou
+  du plus rapide au plus long à rejoindre dans « Où aller ? ».
 - **Vitesse** : à lancer en haut d'une piste. La mesure part et s'arrête toute seule, et donne
   la vitesse du moment, le maximum, la moyenne, la distance et le dénivelé. Les descentes du
   jour restent sur le téléphone.
@@ -49,6 +54,7 @@ data/network.json         réseau orienté du guidage, avec altitudes
 data/altitudes.bin        grille d'altitudes du domaine
 data/relief.webp          fond de carte d'hiver ; alentours.webp : le même, de loin
 data/decor.json           routes et bâtiments
+data/places.json          restaurants, toilettes, parkings, secours
 docs/installation/        images du guide INSTALLER.md, dessinées par tools/build_guide.cjs
 tools/                    relevé, construction des tracés, serveur local (Python seul)
 test/                     node --test test/
@@ -61,7 +67,8 @@ test/                     node --test test/
 |---|---|
 | États, horaires, avalanche | Flux du plan interactif officiel, `infomontagne.les7laux.com` |
 | Webcams | Skaping |
-| Tracés | © les contributeurs d'OpenStreetMap, licence ODbL |
+| Météo | [Open-Meteo](https://open-meteo.com/), licence CC BY 4.0 |
+| Tracés, lieux pratiques | © les contributeurs d'OpenStreetMap, licence ODbL |
 | Relief, altitudes, forêts, photo aérienne | IGN Géoplateforme (RGE ALTI, BD TOPO), Etalab 2.0 |
 
 Le bulletin et Skaping n'envoient pas d'en-tête CORS, la page ne peut donc pas les lire
@@ -91,6 +98,14 @@ altitude IGN. Un lieu proche mais plus haut n'est proposé que par la remontée 
   remontée pour l'attente. Elles ignorent l'affluence réelle.
 - Les raccords entre pistes sont déduits d'OpenStreetMap et du relief, pas relevés sur place.
 
+### Rentrer à temps
+
+« Ma journée » cherche la dernière heure de départ qui permet encore de prendre toutes les
+remontées du retour avant leur fermeture, depuis la position actuelle et depuis chaque village.
+L'heure affichée garde **15 minutes de marge**. L'alerte vient 45 puis 15 minutes avant, si
+l'application est ouverte ou en mode poche : téléphone verrouillé, un site web ne peut pas
+prévenir. Une remontée arrêtée par le vent n'est prise en compte qu'au relevé suivant.
+
 ### Se retrouver
 
 Depuis la fiche d'une personne du groupe, « Se retrouver à une remontée » cherche celle au pied
@@ -113,6 +128,14 @@ adresses IP. Quiconque possède le code voit en revanche le groupe : ne le publi
 - Ces relais sont gratuits et sans garantie : ce n'est pas un outil de secours. Numéro
   d'urgence : 112.
 
+## Météo et bilan du jour
+
+- La météo est demandée à Open-Meteo pour **deux points fixes** du domaine, à l'ouverture de
+  « Ma journée » : la position du skieur n'est jamais envoyée.
+- Le bilan se calcule sur le téléphone, y reste, et s'efface le lendemain. Il n'allume pas le GPS :
+  il compte ce que voient la carte ou le mode poche, et sous-estime donc une journée passée
+  téléphone verrouillé.
+
 ## Développement
 
 ```bash
@@ -122,6 +145,7 @@ python tools/fetch_status.py --force     # relevé immédiat
 python tools/build_domain.py --refresh   # reconstruit les tracés depuis OpenStreetMap
 python tools/build_relief.py --refresh   # fond de carte (numpy, scipy, Pillow)
 python tools/build_network.py            # réseau du guidage, après les deux précédents
+python tools/build_places.py             # lieux pratiques, après le réseau
 ```
 
 À chaque déploiement, incrémenter la version dans `src/version.js` **et** `sw.js`. Le workflow

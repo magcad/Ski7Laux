@@ -24,6 +24,28 @@ export function levelChoice(app) {
     LEVEL_ORDER.map((key, i) => chip(LEVELS[key].label, i <= max, () => app.setLevel(key), LEVELS[key].color)));
 }
 
+const SPOT_KINDS = [['food', 'Manger'], ['wc', 'Toilettes'], ['parking', 'Parkings'], ['rescue', 'Secours']];
+
+/** Lieux d'une sorte, les plus rapides à rejoindre d'abord : à vol d'oiseau, la montagne ment. */
+function spotSection(app, origin) {
+  const kind = app.spotKind;
+  const places = app.spots.filter((s) => s.kind === kind);
+  const times = kind && origin && app.network
+    ? app.network.times({ from: origin, places, byId: app.status.byId, maxLevel: app.settings.get('maxLevel') }) : places.map(() => null);
+  const list = places.map((s, i) => ({ s, time: times[i] })).sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.s.type.localeCompare(b.s.type));
+  return h('section', { class: 'sector' },
+    h('h2', {}, 'Lieux pratiques'),
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'Sorte de lieu' }, SPOT_KINDS.map(([key, label]) => chip(label, kind === key, () => app.setSpotKind(kind === key ? null : key)))),
+    kind === 'rescue' ? h('p', { class: 'notice notice--warn' }, 'En cas d’accident, appelez le 112.') : null,
+    kind ? [
+      h('ul', { class: 'rows' }, list.slice(0, kind === 'food' ? 20 : 6).map(({ s, time }) => h('li', {},
+        h('button', { class: 'row', type: 'button', onclick: () => app.showSpot(s) },
+          h('span', { class: 'row__main' }, h('b', {}, s.name ?? s.type), h('small', {}, app.spotText(s))),
+          time === null ? null : h('span', { class: 'row__end' }, formatDuration(time)))))),
+      h('p', { class: 'hint' }, 'D’après OpenStreetMap : la liste peut être incomplète, et les horaires ne sont pas connus.'),
+    ] : null);
+}
+
 export function goPanel(app) {
   const origin = app.origin();
   const near = origin && app.network ? app.network.nearestLifts({ from: origin, byId: app.status.byId, maxLevel: app.settings.get('maxLevel') }) : [];
@@ -45,6 +67,7 @@ export function goPanel(app) {
         : h('p', { class: 'empty' }, !origin ? 'Où êtes-vous ?' : 'Aucune remontée accessible à ski d’ici avec les pistes choisies.'),
       origin && near.length ? h('p', { class: 'hint' }, 'Changer de départ') : null,
       startChoice(app)),
+    spotSection(app, origin),
     members.length ? h('section', { class: 'sector' },
       h('h2', {}, 'Se retrouver avec'),
       h('ul', { class: 'rows' }, members.map((m) => h('li', {}, h('button', { class: 'row', type: 'button', onclick: () => app.meetWith(m.id) },

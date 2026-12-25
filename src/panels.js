@@ -5,7 +5,7 @@ import { h, icon } from './dom.js';
 import { distanceMeters, formatDistance } from './geo.js';
 import { formatCode, initials, memberColor } from './group.js';
 import {
-  ageMinutes, formatAge, groomingLabel, groupBySector, hoursLabel, LEVELS, levelOf, liftType,
+  ageMinutes, formatAge, groomingLabel, groupBySector, hoursLabel, isGroomed, LEVELS, levelOf, liftType,
   shortName, stateLabel, stateOf,
 } from './status.js';
 
@@ -35,7 +35,7 @@ function row(app, item) {
   lift ? null : levelMark(item),
   h('span', { class: 'row__main' },
     h('b', {}, lift ? shortName(item) : item.name),
-    h('small', {}, detailText(item)),
+    h('small', { class: isGroomed(item) ? 'is-groomed' : null }, detailText(item)),
     item.message ? h('small', { class: 'row__msg' }, item.message) : null),
   pill(item)));
 }
@@ -50,13 +50,17 @@ export function listPanel(app, kind) {
   const filter = app.filters[kind];
   const set = (partial) => { Object.assign(filter, partial); app.renderSheet(); };
   const sectors = groupBySector(data, kind, filter);
+  const groomed = data.items.filter((i) => i.kind === 'trails' && isGroomed(i)).length;
+  const none = filter.groomed && !groomed ? 'Le bulletin n’annonce aucune piste damée pour l’instant.'
+    : `Aucune ${kind === 'lifts' ? 'remontée' : 'piste'} ne correspond en ce moment.`;
   return [
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtres' },
       chip('Ouvertes', filter.openOnly, () => set({ openOnly: !filter.openOnly })),
+      kind === 'trails' ? chip(`Damées${groomed ? ` (${groomed})` : ''}`, filter.groomed, () => set({ groomed: !filter.groomed })) : null,
       kind === 'trails' ? Object.entries(LEVELS).map(([key, l]) => chip(
         `${l.label}s`, filter.level === key, () => set({ level: filter.level === key ? null : key }), l.color,
       )) : null),
-    sectors.length ? null : h('p', { class: 'empty' }, `Aucune ${kind === 'lifts' ? 'remontée' : 'piste'} ne correspond en ce moment.`),
+    sectors.length ? null : h('p', { class: 'empty' }, none),
     sectors.map((s) => h('section', { class: 'sector' },
       h('h2', {}, s.name, h('small', {}, `${s.open}/${s.total}`)),
       h('ul', { class: 'rows' }, s.items.map((item) => row(app, item))))),

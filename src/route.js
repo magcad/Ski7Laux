@@ -26,6 +26,8 @@ const CHANGE_COST_S = 90;     // une remontée de plus se paie : trajet simple d
 
 export const REACH_M = 300;   // distance d'une piste au-delà de laquelle on n'y guide pas
 export const FAR_M = 1000;    // au-delà, il n'y a plus rien à guider
+const STROLL_M = 250;         // dans un village, on y va à pied plutôt qu'à ski
+const STROLL_CLIMB_M = 15;
 
 /**
  * Quels éléments compter comme praticables.
@@ -186,13 +188,21 @@ export class Network {
 
   /** Durée et coût d'un tronçon, ou `null` s'il est impraticable. */
   #weigh(edge, line, ctx, elapsed) {
+    const weight = this.#measure(edge, line, ctx, elapsed);
+    // Pour savoir s'il est encore temps, seule la durée compte, pas l'agrément.
+    return weight && ctx.quick ? { time: weight.time, cost: weight.time } : weight;
+  }
+
+  #measure(edge, line, ctx, elapsed) {
     if (!edge || line.length < 2) return { time: 0, cost: 0 };
     const length = lineLength(line);
     const item = edge.id ? ctx.byId.get(edge.id) : null;
     if (edge.k === 'lift') {
       if (ctx.noLifts || !(ctx.riding === edge || usable(item, ctx.mode))) return null;
       // Arriver après la fermeture, c'est rester bloqué dans la mauvaise vallée.
-      if (ctx.mode === 'live' && ctx.riding !== edge && ctx.now + elapsed * 1000 > closingTime(item, ctx.now)) return null;
+      if ((ctx.mode === 'live' || ctx.quick) && ctx.riding !== edge && ctx.now + elapsed * 1000 > closingTime(item, ctx.now)) return null;
+      // Sans horaire connu, on ne promet pas à quelqu'un qu'il pourra rentrer par là.
+      if (ctx.quick && closingTime(item, ctx.now) === Infinity) return null;
       const time = (ctx.riding === edge ? 0 : WAIT_S) + length / (LIFT_SPEED[item?.type] ?? 2.5);
       return { time, cost: time + CHANGE_COST_S };
     }
@@ -225,7 +235,7 @@ export class Network {
       const w = this.#weigh(s.edge, s.line, ctx, 0);
       // Sur une piste entre-temps fermée ou trop dure, il faut bien en sortir : on y est.
       const time = (w?.time ?? lineLength(s.line) / 3) + (s.hit?.effort ?? 0);
-      relax(s.to, { cost: (w?.cost ?? time * 3) + s.extra, time, prev: null, leg: { edge: s.edge, line: s.line, time } });
+      relax(s.to, { cost: ctx.quick ? time : (w?.cost ?? time * 3) + s.extra, time, prev: null, leg: { edge: s.edge, line: s.line, time } });
     }
     while (open.length) {
       let min = 0;
@@ -282,6 +292,8 @@ export class Network {
     if (!from.lifts && this.gap(from.lon, from.lat) > FAR_M) return { problem: 'far-start' };
     if (!to.lifts && this.gap(to.lon, to.lat) > REACH_M) return { problem: 'far-end' };
     const mode = anyway ? 'theory' : domainMode(byId);
+    const stroll = to.near && this.#stroll(from, to);
+    if (stroll) return { mode, time: stroll.time, steps: this.#steps([stroll], byId) };
     const level = LEVEL_ORDER.indexOf(maxLevel);
     const found = this.#search(from, to, { byId, mode, maxLevel: level, now });
     if (found) {
@@ -300,6 +312,67 @@ export class Network {
     const blocked = [...new Set(ideal.legs.map((l) => l.edge.id))]
       .map((id) => byId.get(id)).filter((i) => i && !usable(i, mode));
     return blocked.length ? { problem: 'closed', blocked } : { problem: 'late' };
+  }
+
+  /** Tout près et presque à plat : tout droit, à pied. Sinon `null`. */
+  #stroll(from, to) {
+    const a = from.lon == null ? this.lifts.get(from.lifts[0])?.line[0] : [from.lon, from.lat];
+    if (!a) return null;
+    const line = [a, [to.lon, to.lat]].map(([lon, lat]) => [lon, lat, this.altitudeAt(lon, lat) ?? 0]);
+    const length = lineLength(line);
+    if (length > STROLL_M || Math.abs(line[1][2] - line[0][2]) > STROLL_CLIMB_M) return null;
+    return { edge: { k: 'walk' }, line, time: length / PUSH_SPEED + climbOf(line) * CLIMB_S_PER_M };
+  }
+
+  /** Durée du trajet vers chacun des lieux, dans l'ordre ; `null` pour ceux qu'on ne peut rejoindre. */
+  times({ from, places, byId, maxLevel, now = Date.now() }) {
+    if (!from.lifts && this.gap(from.lon, from.lat) > FAR_M) return places.map(() => null);
+    const ctx = { byId, mode: domainMode(byId), maxLevel: LEVEL_ORDER.indexOf(maxLevel), now };
+    const best = this.#explore(from, ctx);
+    return places.map((to) => {
+      const stroll = this.#stroll(from, to);
+      if (stroll) return stroll.time;
+      const all = this.#ends(to).map((end) => {
+        const base = best[end.from];
+        const w = base && this.#weigh(end.edge, end.line, ctx, base.time);
+        return w ? base.time + w.time : Infinity;
+      });
+      const time = Math.min(...all);
+      return time < Infinity ? time : null;
+    });
+  }
+
+  /**
+   * Jusqu'à quelle heure peut-on partir de `from` et rentrer à `to` ? Renvoie { kind, level } :
+   *   'free'     on y descend sans remontée : aucune heure limite de ce côté ;
+   *   'at'       il faut partir avant `limit` (ms) ;
+   *   'late'     une remontée aura fermé avant qu'on y arrive ;
+   *   'none'     aucun chemin ouvert, quelle que soit l'heure ;
+   *   'unknown'  pas d'horaires ;  'far'  trop loin des pistes.
+   * `level` : difficulté nécessaire, si elle dépasse celle qu'on accepte.
+   */
+  lastDeparture({ from, to, byId, maxLevel = 'BLUE', now = Date.now() }) {
+    if (!from.lifts && this.gap(from.lon, from.lat) > FAR_M) return { kind: 'far' };
+    const mode = domainMode(byId);
+    const ends = [...this.lifts.keys()].map((id) => byId.get(id)).filter((i) => usable(i, mode))
+      .map((i) => closingTime(i, now)).filter(Number.isFinite);
+    if (mode === 'theory' || !ends.length) return { kind: 'unknown' };
+    const wanted = LEVEL_ORDER.indexOf(maxLevel);
+    const reach = (level, t, noLifts = false) => Boolean(this.#search(from, to, { byId, mode, maxLevel: level, now: t, quick: true, noLifts }));
+    for (let l = wanted; l < LEVEL_ORDER.length; l += 1) {
+      const level = l > wanted ? LEVEL_ORDER[l] : null;
+      if (reach(l, now, true)) return { kind: 'free', level };
+      if (!reach(l, now)) continue;
+      // Partir plus tôt n'empêche jamais d'arriver : on coupe l'intervalle en deux.
+      let [ok, ko] = [now, Math.max(...ends) + 60000];
+      while (ko - ok > 60000) {
+        const half = (ok + ko) / 2;
+        if (reach(l, half)) ok = half; else ko = half;
+      }
+      return { kind: 'at', limit: ok, level };
+    }
+    const dawn = new Date(now).setHours(0, 0, 0, 0);
+    return { kind: reach(LEVEL_ORDER.length - 1, dawn) ? 'late' : 'none', level: null };
   }
 
   /**

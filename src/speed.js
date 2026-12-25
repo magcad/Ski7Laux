@@ -14,6 +14,15 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seco
 const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const figure = (id, label, value) => h('div', { class: 'fig' }, h('b', { id }, value), h('small', {}, label));
 
+/** Descentes mesurées aujourd'hui, ou `null`. */
+export function runsList(runs) {
+  if (!runs.length) return null;
+  return h('section', { class: 'speed__runs' }, h('h3', {}, 'Mes descentes mesurées'),
+    h('ul', { class: 'rows' }, [...runs].reverse().map((r) => h('li', { class: 'row' },
+      h('span', { class: 'row__main' }, h('b', {}, r.name), h('small', {}, `${hour(r.at)} · ${formatDistance(r.distance)} · moyenne ${kmh(r.average)} km/h`)),
+      h('b', { class: 'row__end' }, `${kmh(r.max)} km/h`)))));
+}
+
 export class SpeedScreen {
   constructor(app) {
     this.app = app;
@@ -129,14 +138,7 @@ export class SpeedScreen {
     set('speed-name', lost ? 'Signal GPS perdu…' : (this.here && this.#name(this.here.id)) || 'Descente en cours');
   }
 
-  #list() {
-    const runs = this.app.todayRuns();
-    if (!runs.length) return null;
-    return h('section', { class: 'speed__runs' }, h('h3', {}, 'Mes descentes du jour'),
-      h('ul', { class: 'rows' }, [...runs].reverse().map((r) => h('li', { class: 'row' },
-        h('span', { class: 'row__main' }, h('b', {}, r.name), h('small', {}, `${hour(r.at)} · ${formatDistance(r.distance)} · moyenne ${kmh(r.average)} km/h`)),
-        h('b', { class: 'row__end' }, `${kmh(r.max)} km/h`)))));
-  }
+  #list() { return runsList(this.app.todayRuns()); }
 
   render() {
     const { state } = this.descent;

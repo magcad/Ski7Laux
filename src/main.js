@@ -1,20 +1,23 @@
 // Assemblage : données, carte, feuilles, groupe.
 
+import { advised, dayPanel, formatClock, returnText } from './dayview.js';
 import { $, h, icon } from './dom.js';
 import { distanceMeters, Geolocator } from './geo.js';
 import { formatCode, Group, memberColor, newCode, parseCode } from './group.js';
 import { goPanel, nowView, remaining, tripView } from './guide.js';
+import { emptyDay, Journal } from './journal.js';
 import { SkiMap } from './map.js';
 import { gpsPace } from './pace.js';
 import { Pocket } from './pocket.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
-import { domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
+import { closingTime, domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
 import { Settings, today } from './settings.js';
 import { SpeedScreen } from './speed.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
 import { feedbackUrl } from './feedback.js';
 import { PanViewer } from './viewer.js';
+import { Weather } from './weather.js';
 
 const MEMBER_OLD_MIN = 10;
 const OFF_ROUTE_M = 90;      // écart au tracé qui compte comme une sortie
@@ -22,6 +25,9 @@ const OFF_ROUTE_FIXES = 4;   // … s'il dure : une position isolée peut être 
 const ARRIVED_M = 35;
 const AWAY_KM = 12;
 const IN_VILLAGE_M = 150;
+const RETURN_FRESH_MS = 30000;      // calcul du retour : inutile de le refaire à chaque position
+const POSITION_OLD_MS = 20 * 60000; // on a pu changer de versant depuis
+const RETURN_STAGES = [45, 15, 0];  // minutes avant l'heure conseillée où l'on prévient
 const MEET_VALID_MIN = 45;   // une proposition plus ancienne n'a plus de sens
 
 const TABS = {
@@ -30,13 +36,15 @@ const TABS = {
   webcams: { title: 'Webcams', render: () => webcamsPanel(app) },
   groupe: { title: 'Groupe', render: () => groupPanel(app) },
   aller: { title: 'Où aller ?', render: () => goPanel(app) },
+  journee: { title: 'Ma journée', render: () => dayPanel(app) },
 };
 
 const app = {
   config: null, settings: new Settings(), status: null, map: null, geo: new Geolocator(), group: null,
-  filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null } },
+  filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null, groomed: false } },
   tab: 'carte', invite: null, selected: null, toastTimer: null,
   network: null, viewer: null, speed: null, pocket: null, measure() {},
+  weather: null, spots: [], spotKind: null,
   told: null,     // dernier rendez-vous envoyé
   from: null,     // départ choisi à la main ; `null` : le GPS
   // { to, plan, step, open, anyway, off, meet } ; puis, une fois lancé par « Go » :
@@ -82,6 +90,7 @@ const app = {
     this.select(null);
     $('sheet-title').textContent = TABS[this.tab].title;
     $('sheet').dataset.tab = this.tab;
+    if (this.tab === 'journee') { this.weather.refresh(); this.back = null; }
     this.renderSheet({ keepScroll: false });
   },
 
@@ -118,7 +127,9 @@ const app = {
     if (['remontees', 'pistes'].includes(this.tab)) this.renderSheet();
     if (this.tab === 'webcams') this.refreshWebcams();
     if (this.selected) this.renderCard();
-    if (this.tab === 'aller') this.renderSheet();
+    this.back = null;
+    if (['aller', 'journee'].includes(this.tab)) this.renderSheet();
+    this.checkReturn();
     this.checkTripStatus();
   },
 
@@ -139,10 +150,13 @@ const app = {
     return at && { ...at, id: item.id, label: shortName(item) };
   },
   villagePlace(v) { return { label: v.name, lifts: v.lifts, lon: v.lon, lat: v.lat, village: true }; },
+  spotPlace(s) { return { label: s.name ?? s.type, lon: s.lon, lat: s.lat, spot: s.id, near: true }; },
   memberPlace(m) { return { label: m.name, lon: m.lon, lat: m.lat, member: m.id }; },
 
   /** Appui sur la carte : une piste, une remontée, ou un endroit quelconque. */
-  pick({ id, lon, lat }) {
+  pick({ id, lon, lat, spot }) {
+    const found = spot && !this.picking && this.spots.find((s) => s.id === spot);
+    if (found) { this.select(this.spotPlace(found)); return; }
     if (this.picking) {
       this.picking = false;
       const at = lon == null ? this.itemPlace(this.status.byId.get(id)) : { lon, lat };
@@ -200,7 +214,10 @@ const app = {
       const lift = this.status.byId.get(place.invite);
       head = [icon('group'), main(`${place.label} propose un rendez-vous`, lift ? `Au pied de ${shortName(lift)}` : null)];
     } else if (place.village) head = [icon('home'), main(place.label, `Village · ${this.config.villages.find((v) => v.name === place.label).altitude} m`)];
-    else if (place.member) {
+    else if (place.spot) {
+      const spot = this.spots.find((s) => s.id === place.spot);
+      head = [h('i', { class: 'spotmark', 'data-kind': spot.kind, 'aria-hidden': 'true' }), main(place.label, this.spotText(spot))];
+    } else if (place.member) {
       const m = this.group.members.get(place.member);
       head = [main(place.label, m && this.memberText(m))];
     } else {
@@ -323,10 +340,10 @@ const app = {
   },
 
   saveTrip() {
-    const { lon, lat, lifts, label, village } = this.trip?.to ?? {};
+    const { lon, lat, lifts, label, village, near } = this.trip?.to ?? {};
     // La position d'un membre du groupe n'est pas gardée : elle ne vaut que sur le moment.
     const keep = this.trip && !this.trip.to.member;
-    this.settings.update({ trip: keep ? { day: today(), to: { lon, lat, lifts, label, village }, from: this.from, started: Boolean(this.trip.started) } : null });
+    this.settings.update({ trip: keep ? { day: today(), to: { lon, lat, lifts, label, village, near }, from: this.from, started: Boolean(this.trip.started) } : null });
   },
 
   replan({ fit = false } = {}) {
@@ -410,11 +427,123 @@ const app = {
         tracked: trip.tracked, off: trip.off, left: trip.left, speed: position?.speed,
         lift: trip.plan?.steps?.[trip.step]?.kind === 'lift',
       } : null,
-      mapVisible: ['carte', 'aller'].includes(this.tab) || window.innerWidth >= 900,
+      mapVisible: ['carte', 'aller', 'journee'].includes(this.tab) || window.innerWidth >= 900,
       sharing: this.sharing,
       far: position ? this.kmAway(position) > AWAY_KM : false,
       still: this.geo.still,
     }));
+  },
+
+  // ------------------------------------------------------------------ lieux pratiques
+
+  /** « Restaurant · Pipay · 1 560 m ». */
+  spotText(s) {
+    const [near] = this.config.villages.map((v) => ({ v, d: distanceMeters(s.lon, s.lat, v.lon, v.lat) })).sort((a, b) => a.d - b.d);
+    const z = this.network?.altitudeAt(s.lon, s.lat);
+    return [s.name ? s.type : null, s.kind === 'food' && near.d > 700 ? 'sur les pistes' : near.v.name,
+      z == null ? null : `${Math.round(z).toLocaleString('fr-FR')} m`].filter(Boolean).join(' · ');
+  },
+
+  setSpotKind(kind) { this.spotKind = kind; this.renderSheet(); },
+
+  showSpot(s) {
+    this.toMap();
+    this.map.setFollowing(false);
+    this.map.goTo(s.lon, s.lat, 15.5);
+    setTimeout(() => this.select(this.spotPlace(s))); // après le changement d'onglet
+  },
+
+  // ------------------------------------------------------------------ ma journée
+
+  /** Heure du retour : { home, here, others, downhill, over, planned }, ou `null` sans village choisi. */
+  returnInfo() {
+    const home = this.config.villages.find((v) => v.name === this.settings.get('home'));
+    if (!home || !this.network || !this.status.data) return null;
+    const now = Date.now();
+    const p = this.geo.position;
+    const placed = Boolean(p) && now - p.timestamp < POSITION_OLD_MS;
+    if (this.back && this.back.home === home && Boolean(this.back.here) === placed && now - this.back.at < RETURN_FRESH_MS) return this.back;
+    const { byId } = this.status;
+    const maxLevel = this.settings.get('maxLevel');
+    const ask = (from, to) => this.network.lastDeparture({ from, to: this.villagePlace(to), byId, maxLevel, now });
+    const lifts = [...this.network.lifts.keys()].map((id) => closingTime(byId.get(id), now)).filter(Number.isFinite);
+    const mode = domainMode(byId);
+    const over = mode !== 'live' && lifts.length > 0 && now > Math.max(...lifts);
+    let here = null;
+    if (placed) {
+      const at = { lon: p.lon, lat: p.lat };
+      here = distanceMeters(p.lon, p.lat, home.lon, home.lat) < IN_VILLAGE_M ? { kind: 'there' } : ask(at, home);
+    }
+    this.back = {
+      at: now, home, here, over, planned: mode === 'forecast',
+      others: this.config.villages.filter((v) => v !== home).map((v) => ({ name: v.name, result: ask({ lifts: v.lifts }, home) })),
+      downhill: here?.kind === 'late' ? this.config.villages.filter((v) => v !== home && ask({ lon: p.lon, lat: p.lat }, v).kind === 'free').map((v) => v.name) : [],
+    };
+    return this.back;
+  },
+
+  setHome(name) {
+    this.settings.update({ home: name });
+    this.back = null;
+    this.warned = null;
+    this.renderSheet();
+    this.checkReturn();
+  },
+
+  goHome(name) { this.goTo(this.villagePlace(this.config.villages.find((v) => v.name === name))); },
+
+  /** Une ligne pour le bouton de la carte et le mode poche, ou `null` s'il n'y a pas d'urgence. */
+  returnShort(info = this.returnInfo()) {
+    if (!info || info.over || !info.here) return null;
+    if (info.here.kind === 'late') return `${info.home.name} : trop tard`;
+    if (info.here.kind !== 'at') return null;
+    const time = advised(info.here.limit);
+    return time <= Date.now() ? `${info.home.name} : rentrez maintenant` : `${info.home.name} avant ${formatClock(time)}`;
+  },
+
+  /** Met à jour le bouton, et prévient quand l'heure approche. */
+  checkReturn() {
+    const info = this.returnInfo();
+    const short = this.returnShort(info);
+    const text = info && returnText(info);
+    $('day-label').textContent = short ?? 'Ma journée';
+    $('btn-day').dataset.tone = short ? text.tone : '';
+    // Station fermée, il n'y a plus rien à attraper.
+    if (!short || info.planned) return;
+    const minutes = info.here.kind === 'late' ? -1 : (advised(info.here.limit) - Date.now()) / 60000;
+    const stage = info.here.kind === 'late' ? 4 : RETURN_STAGES.filter((m) => minutes <= m).length;
+    // Mesure de vitesse ou webcam en grand : le message serait caché, il attendra la fermeture.
+    if (this.speed.open || $('viewer').open) return;
+    if (stage > (this.warned ?? 0)) {
+      this.toast(`${text.title}. ${text.detail ?? ''}`, 15000);
+      navigator.vibrate?.([300, 150, 300]);
+      if (this.pocket.open) this.pocket.alert();
+    }
+    // Redescendre d'un cran ne compte que si l'on a vraiment gagné du temps.
+    if (stage > (this.warned ?? 0) || minutes > 60 || this.warned === 4) this.warned = stage;
+  },
+
+  get journal() {
+    const day = today();
+    if (this.log?.state.day !== day) {
+      const kept = this.settings.get('journal');
+      this.log = new Journal(kept?.day === day ? kept : emptyDay(day));
+    }
+    return this.log;
+  },
+
+  noteJournal(position) {
+    if (!this.network) return;
+    const { journal } = this;
+    const before = journal.rides + journal.runs;
+    journal.push(position, this.network);
+    if (journal.rides + journal.runs !== before || Date.now() - (this.savedAt ?? 0) > 20000) this.saveJournal();
+  },
+
+  saveJournal() {
+    if (!this.log?.state.last && !this.log?.state.from) return;
+    this.savedAt = Date.now();
+    this.settings.update({ journal: this.log.state });
   },
 
   kmAway({ lon, lat }) {
@@ -616,6 +745,8 @@ const app = {
   },
 
   onPosition(position) {
+    this.noteJournal(position);
+    this.checkReturn();
     if (this.awake) {
       this.speed.push(position);
       if (this.sharing) this.group.share(position, this.settings.get('memberName'));
@@ -630,7 +761,7 @@ const app = {
     }
     this.followTrip(position);
     // La liste des remontées proches suit le skieur, sans se redessiner à chaque seconde.
-    if (this.tab === 'aller' && Date.now() - (this.goAt ?? 0) > 10000) { this.goAt = Date.now(); this.renderSheet(); }
+    if (['aller', 'journee'].includes(this.tab) && Date.now() - (this.goAt ?? 0) > 10000) { this.goAt = Date.now(); this.renderSheet(); }
     if (this.sharing) this.group.share(position, this.settings.get('memberName'));
     this.renderLive();
     this.tune();
@@ -731,12 +862,12 @@ const app = {
     if (this.sharing && this.geo.position) this.group.share(this.geo.position, name);
   },
 
-  toast(message) {
+  toast(message, ms = 5000) {
     const node = $('toast');
     node.textContent = message;
     node.hidden = false;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { node.hidden = true; }, 5000);
+    this.toastTimer = setTimeout(() => { node.hidden = true; }, ms);
   },
 };
 
@@ -752,6 +883,9 @@ async function boot() {
   app.status = new StatusSource(app.config.status);
   app.group = new Group(app.config.group, distanceMeters);
   app.group.announce({ level: app.settings.get('maxLevel') });
+
+  app.weather = new Weather(app.config.weather);
+  app.weather.addEventListener('change', () => { if (app.tab === 'journee') app.renderSheet(); });
 
   // Les listes et les webcams d'abord : elles doivent s'ouvrir même si la carte tarde.
   app.status.addEventListener('change', () => app.onStatus());
@@ -778,6 +912,8 @@ async function boot() {
   document.addEventListener('visibilitychange', () => {
     app.tune();
     app.keepAwake();
+    if (document.hidden) app.saveJournal();
+    else if (app.tab === 'journee') app.weather.refresh();
     // Avant que le téléphone ne se taise, le groupe reçoit la position la plus fraîche.
     if (document.hidden && app.sharing && app.geo.position) {
       app.group.last = null;
@@ -791,7 +927,7 @@ async function boot() {
     // Refusée une fois, on ne la redemande pas à chaque ouverture : seulement sur un appui.
     if (detail.status === 'denied') app.settings.update({ locate: false });
     if (['denied', 'imprecise', 'unsupported', 'error'].includes(detail.status)) app.toast(detail.message);
-    if (['groupe', 'aller'].includes(app.tab)) app.renderSheet();
+    if (['groupe', 'aller', 'journee'].includes(app.tab)) app.renderSheet();
     if (app.trip && (!app.trip.plan || app.trip.started)) app.renderTrip();
   });
 
@@ -805,32 +941,37 @@ async function boot() {
   setInterval(() => {
     if (document.hidden) return;
     app.renderStrip();
+    app.checkReturn();
     if (app.group.sharing && !app.sharing) app.setSharing(false);
     app.onGroup();
   }, 20000);
 
+  app.spots = await json('data/places.json').catch(() => []); // sans eux, la carte marche quand même
   app.map = new SkiMap($('map'), {
     bounds: app.config.domain.bounds,
     basemap: app.settings.get('basemap'),
     domain: await json('data/domain.json'),
     villages: app.config.villages,
+    spots: app.spots,
   });
   // Place prise par les panneaux, pour que rien d'utile ne se glisse dessous.
   const inset = { top: 60, bottom: 80, left: 0, tools: 250 };
   app.measure = () => {
     const panel = $('dock-panel').offsetHeight;
     const wide = window.innerWidth >= 900;
+    const launch = document.querySelector('.launch');
     Object.assign(inset, {
       top: document.querySelector('.strip').offsetHeight,
       bottom: document.querySelector('.tabs').offsetHeight + (wide ? 0 : panel) + 12,
       tools: document.querySelector('.tabs').offsetHeight + document.querySelector('.dock').offsetHeight + 12,
+      launch: { width: launch.offsetWidth + 10, top: document.querySelector('.tabs').offsetHeight + (wide ? 0 : panel) + launch.offsetHeight + 20 },
       left: wide && !$('sheet').hidden ? $('sheet').offsetWidth : 0,
     });
     app.map.layoutVillages();
   };
   app.map.inset = () => inset;
   const watcher = new ResizeObserver(app.measure);
-  for (const node of [$('dock-panel'), $('sheet'), $('map')]) watcher.observe(node);
+  for (const node of [$('dock-panel'), $('sheet'), $('map'), document.querySelector('.launch')]) watcher.observe(node);
   app.measure();
 
   app.map.addEventListener('pick', ({ detail }) => app.pick(detail));
@@ -869,7 +1010,8 @@ async function boot() {
   app.onGroup(); // une proposition a pu arriver avant le réseau
   const trip = app.settings.get('trip');
   if (trip?.day === today()) { app.from = trip.from; app.goTo(trip.to); if (trip.started) app.startTrip(); }
-  if (app.tab === 'aller') app.renderSheet();
+  if (['aller', 'journee'].includes(app.tab)) app.renderSheet();
+  app.checkReturn();
 
   // Les trois panoramas d'avance (300 Ko), mais seulement sur un réseau qu'on sait bon.
   const { type, effectiveType, saveData } = navigator.connection ?? {};
