@@ -9,7 +9,8 @@ const NEAR_M = 150;
  */
 export function gpsPace({ hidden, measuring, pocket, trip, mapVisible, sharing, far, still }) {
   if (measuring) return 0;
-  if (pocket) return far ? 120 : still ? 30 : 20;
+  // Le groupe suit en direct : 10 s, dont une que le GPS met à se réveiller.
+  if (pocket) return far ? 120 : 9;
   // Écran éteint : les navigateurs coupent en général le GPS. Si l'un en laisse passer, on envoie.
   if (hidden) return sharing ? 30 : null;
   if (trip?.tracked) {

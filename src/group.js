@@ -110,7 +110,7 @@ function cleanMeet(raw, now) {
   return { to: raw.to.slice(0, 64), lift: raw.lift.slice(0, 16), t: Math.min(raw.t, now) };
 }
 
-const MIN_GAP_MS = 10000;    // pas plus d'un envoi toutes les 10 s
+const MIN_GAP_MS = 8000;     // sous les 10 s du mode poche, pour n'en sauter aucune
 const HEARTBEAT_MS = 60000;  // et au moins un par minute, même immobile
 const MIN_MOVE_M = 10;
 

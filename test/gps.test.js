@@ -105,13 +105,30 @@ test('GPS : sans signal, on n’insiste pas en continu', (t) => {
   geo.stop();
 });
 
+test('mode poche : une position envoyable toutes les 10 secondes', (t) => {
+  const tick = fakeClock(t);
+  const gps = fakeGps();
+  const geo = new Geolocator();
+  geo.setPace(gpsPace({ pocket: true, sharing: true }));
+  const sent = [];
+  // Même règle que Group.share : rien en deçà de 8 s.
+  geo.addEventListener('position', () => { if (!sent.length || Date.now() - sent.at(-1) >= 8000) sent.push(Date.now()); });
+  geo.start();
+  run(tick, gps, 600);
+  geo.stop();
+  const gaps = sent.slice(1).map((s, i) => (s - sent[i]) / 1000);
+  t.diagnostic(`mode poche : ${sent.length} positions en 10 min, écart ${Math.min(...gaps)} à ${Math.max(...gaps)} s, GPS allumé ${Math.round(gps.on / 6)} %`);
+  assert.ok(Math.max(...gaps) <= 11 && Math.min(...gaps) >= 8);
+});
+
 test('rythme : selon ce qui sert', () => {
   const base = { mapVisible: true };
   const trip = { tracked: true, off: 0, lift: false, left: 900, speed: 8 };
   assert.equal(gpsPace({ ...base, hidden: true }), null);
   assert.equal(gpsPace({ ...base, hidden: true, measuring: true }), 0);
   assert.equal(gpsPace({ ...base, hidden: true, sharing: true }), 30);
-  assert.equal(gpsPace({ ...base, pocket: true, sharing: true }), 20);
+  assert.equal(gpsPace({ ...base, pocket: true, sharing: true }), 9);
+  assert.equal(gpsPace({ ...base, pocket: true, still: true }), 9);
   assert.equal(gpsPace(base), 15);
   assert.equal(gpsPace({ ...base, still: true }), 30);
   assert.equal(gpsPace({ mapVisible: false }), null);
