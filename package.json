@@ -1,0 +1,8 @@
+{
+  "name": "ski7laux",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Remontées, pistes, webcams et position du groupe aux 7 Laux.",
+  "scripts": { "test": "node --test test/" }
+}

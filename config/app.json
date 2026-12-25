@@ -1,0 +1,21 @@
+{
+  "domain": {
+    "name": "Les 7 Laux",
+    "bounds": [[5.9915, 45.2395], [6.0565, 45.2785]],
+    "official_page": "https://www.les7laux.com/hiver/ski-alpin-nordique-autres-glisses/ski/infos-pistes/"
+  },
+  "status": {
+    "url": "data/status.json",
+    "refresh_s": 120,
+    "stale_after_min": 45
+  },
+  "webcams": [
+    { "id": "bouquetins", "name": "Sommet des Bouquetins", "sector": "Prapoutel", "page": "https://www.skaping.com/les7laux/prapoutel/sommetdesbouquetins" },
+    { "id": "grand-cerf", "name": "Grand Cerf", "sector": "Pipay", "page": "https://www.skaping.com/les7laux/pipay/grand-cerf" },
+    { "id": "oursiere", "name": "Oursière", "sector": "Le Pleynet", "page": "https://www.skaping.com/les7laux/pleynet/oursiere" }
+  ],
+  "group": {
+    "brokers": ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"],
+    "expiry_s": 10800
+  }
+}

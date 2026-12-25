@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ski7Laux — remontées, pistes et webcams</title>
+<meta name="description" content="Les 7 Laux en un coup d'œil : remontées, pistes, webcams et position de votre groupe.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c1218">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ski7Laux">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="src/main.js"></script>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs><style>.s{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+  <symbol id="i-map" viewBox="0 0 24 24"><path class="s" d="m3 6.5 6-3 6 3 6-3v14l-6 3-6-3-6 3zM9 3.5v14M15 6.5v14"/></symbol>
+  <symbol id="i-lift" viewBox="0 0 24 24"><path class="s" d="M2.5 7 21.5 3M12 5v6M7 11h10v3.5a4 4 0 0 1-4 4H7zM7 11v7.5M10 21h7"/></symbol>
+  <symbol id="i-piste" viewBox="0 0 24 24"><path class="s" d="M6 21c0-4 11-4.500 11-9S7 8 7 3M13 21c0-2.500 7-4 7-9"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path class="s" d="M4 8h3.500L9 5.500h6L16.500 8H20a1 1 0 0 1 1 1v9.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle class="s" cx="12" cy="13.500" r="3.400"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><circle class="s" cx="9" cy="8" r="3.300"/><path class="s" d="M2.800 20c.3-4 2.800-6 6.200-6s5.900 2 6.200 6M15.500 5a3.300 3.300 0 0 1 0 6.200M17.300 14.300c2.300.6 3.700 2.500 3.900 5.700"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2.200" fill="currentColor"/><path class="s" d="M12 2.500V6M12 18v3.500M2.500 12H6M18 12h3.500"/></symbol>
+  <symbol id="i-domain" viewBox="0 0 24 24"><path class="s" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M8 15.500l3-5 2 3 1.200-1.800 2 3.800z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path class="s" d="m12 3 9 5-9 5-9-5zM3.500 12.500 12 17l8.500-4.500M3.500 16.500 12 21l8.500-4.500"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path class="s" d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path class="s" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+</svg>
+
+<main id="map" aria-label="Carte du domaine"></main>
+
+<header class="strip">
+  <a class="count" id="count-lifts" href="#/remontees"><svg class="ico"><use href="#i-lift"/></svg><span class="count__text"><b>—</b><small>remontées</small></span></a>
+  <a class="count" id="count-trails" href="#/pistes"><svg class="ico"><use href="#i-piste"/></svg><span class="count__text"><b>—</b><small>pistes</small></span></a>
+  <div class="risk" id="risk" hidden><b></b><small>avalanche</small></div>
+  <button class="age" id="age" type="button">Chargement…</button>
+</header>
+
+<div class="rail">
+  <button class="rail__btn" id="btn-basemap" type="button" aria-label="Passer en photo aérienne"><svg class="ico"><use href="#i-layers"/></svg></button>
+  <button class="rail__btn" id="btn-domain" type="button" aria-label="Voir tout le domaine"><svg class="ico"><use href="#i-domain"/></svg></button>
+  <button class="rail__btn" id="btn-locate" type="button" aria-label="Me localiser" aria-pressed="false"><svg class="ico"><use href="#i-locate"/></svg></button>
+</div>
+
+<section class="card" id="card" aria-live="polite" hidden></section>
+
+<section class="sheet" id="sheet" aria-labelledby="sheet-title" hidden>
+  <header class="sheet__head">
+    <h1 id="sheet-title" tabindex="-1"></h1>
+    <a class="iconbtn" href="#/" aria-label="Fermer"><svg class="ico"><use href="#i-close"/></svg></a>
+  </header>
+  <div class="sheet__body" id="sheet-body"></div>
+</section>
+
+<nav class="tabs" aria-label="Sections">
+  <a href="#/" data-tab="carte"><svg class="ico"><use href="#i-map"/></svg>Carte</a>
+  <a href="#/remontees" data-tab="remontees"><svg class="ico"><use href="#i-lift"/></svg>Remontées</a>
+  <a href="#/pistes" data-tab="pistes"><svg class="ico"><use href="#i-piste"/></svg>Pistes</a>
+  <a href="#/webcams" data-tab="webcams"><svg class="ico"><use href="#i-cam"/></svg>Webcams</a>
+  <a href="#/groupe" data-tab="groupe"><svg class="ico"><use href="#i-group"/></svg>Groupe<i class="tabs__live" id="live" hidden></i></a>
+</nav>
+
+<dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
+  <header class="viewer__head">
+    <h2 id="viewer-title"></h2>
+    <a class="iconbtn" id="viewer-out" target="_blank" rel="noopener" aria-label="Ouvrir sur Skaping"><svg class="ico"><use href="#i-out"/></svg></a>
+    <button class="iconbtn" id="viewer-close" type="button" aria-label="Fermer la webcam"><svg class="ico"><use href="#i-close"/></svg></button>
+  </header>
+  <div class="viewer__frame" id="viewer-frame"></div>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
