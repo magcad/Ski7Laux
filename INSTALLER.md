@@ -99,7 +99,7 @@ peut utiliser votre position, répondez **Autoriser**.
 <img src="docs/installation/position.webp" width="300" alt="Le bouton de position, en bas à droite de la carte">
 
 Votre position reste sur votre téléphone. Les autres ne la voient que si vous rejoignez un
-groupe et choisissez de la partager.
+groupe, puis activez le partage ou proposez un rendez-vous. Le partage s'arrête chaque soir.
 
 **Bon ski ! ⛷️**
 
