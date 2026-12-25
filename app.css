@@ -45,6 +45,9 @@ html, body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
+/* iPhone, application installée : `100%` y oublie la barre d'état et laisse une bande vide
+   sous les onglets. `100vh` compte tout l'écran, et tout se place par rapport à `body`. */
+@media (display-mode: standalone) { html, body { height: 100vh; } body { position: relative; } }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 a { color: var(--accent); }
@@ -162,14 +165,28 @@ small { font-size: .8rem; color: var(--muted); }
 .btn.btn--start { background: #ff6a00; border-color: #ff6a00; color: #1d0c00; font-size: 1.2rem; }
 .btn.btn--stop { background: #c22f2f; border-color: #c22f2f; color: #fff; }
 .trip__wait { padding: .6rem .9rem; color: var(--planned); font-size: .9rem; }
-.now { display: flex; align-items: center; gap: .8rem; padding: .8rem .9rem .5rem; }
-.now b { font-size: 1.2rem; line-height: 1.25; }
-.now__mark { width: 34px; flex: none; display: grid; place-items: center; }
-.now__mark .ico { width: 32px; height: 32px; }
-.now__mark .level { width: 22px; height: 22px; }
-.now__left { color: #ff9a4d; font-size: .95rem; font-variant-numeric: tabular-nums; }
-.now__left:not(:empty)::after { content: ' · '; }
-.trip__next { padding: 0 .9rem .8rem; color: var(--muted); font-size: .92rem; }
+/* Trajet lancé : une seule ligne en bas, l'instruction est passée en haut. */
+.trip__foot--thin { align-items: center; padding: .4rem .4rem .4rem .8rem; }
+.trip__foot--thin .btn { min-height: 44px; padding-inline: .9rem; }
+.trip__foot--thin .btn.btn--stop { flex: none; font-size: 1rem; gap: .35rem; }
+.trip__eta b { font-size: 1.15rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trip__eta small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip__eta.is-waiting b { font-size: 1rem; color: var(--planned); }
+.is-running #btn-basemap { display: none; }
+
+/* Elle prend la place des compteurs, que les onglets gardent à portée. */
+.nowbar {
+  position: absolute; inset: 0 0 auto; z-index: 7; height: var(--strip); padding: var(--safe-top) .9rem 0;
+  display: flex; align-items: center; gap: .8rem; text-align: left;
+  background: #14304a; border: 0; border-bottom: 1px solid #2a5072; color: #fff;
+}
+.nowbar b { font-size: 1.12rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nowbar small { color: #c9dbea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nowbar strong { color: #ffab6b; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.nowbar strong:not(:empty)::after { content: ' · '; }
+.nowbar__mark { width: 30px; flex: none; display: grid; place-items: center; }
+.nowbar__mark .ico { width: 28px; height: 28px; }
+.nowbar__mark .level { width: 20px; height: 20px; }
 /* Sur la carte, un trajet affiché remplace l'invitation à en choisir un. */
 body:has(.trip:not([hidden])) .go { visibility: hidden; }
 .steps { margin: 0; padding: 0; list-style: none; }
@@ -402,6 +419,9 @@ body:has(.trip:not([hidden])) .go { visibility: hidden; }
 }
 
 /* ------------------------------------------------- écran large : carte et liste */
+
+/* Dans une liste ou les webcams, les compteurs reviennent : c'est là qu'on les consulte. */
+@media (max-width: 899px) { .has-sheet .nowbar { display: none; } }
 
 @media (min-width: 900px) {
   .sheet { right: auto; width: 420px; border-right: 1px solid var(--line); }

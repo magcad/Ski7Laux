@@ -113,47 +113,49 @@ const NOTES = {
   theory: 'Trajet indicatif : il ne tient pas compte des fermetures.',
 };
 
-/** Reste à parcourir, en deux textes : l'étape, puis tout le trajet. */
-export function remaining(trip) {
-  const { left, seconds } = trip;
-  if (left == null) return { step: '', all: '' };
+/** Reste à parcourir : l'étape en mètres, tout le trajet en minutes et en heure d'arrivée. */
+export function remaining({ left, seconds }) {
+  if (left == null) return { step: '', time: '', at: '' };
   const at = new Date(Date.now() + seconds * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  return { step: `Encore ${formatDistance(left)}`, all: `encore ${formatDuration(seconds)} · arrivée vers ${at}` };
+  return { step: `Encore ${formatDistance(left)}`, time: formatDuration(seconds), at: `arrivée ${at}` };
 }
 
-/** Jusqu'où mène l'étape en cours : c'est ce qui se lit sur les panneaux. */
-const arrival = ({ kind, item, to }) => (kind === 'piste' ? `${levelOf(item).label}, jusqu’à ${meters(to)}`
-  : kind === 'lift' ? `jusqu’à ${meters(to)}` : '');
+/** Bandeau du haut, trajet lancé : quoi faire, sur combien, et ce qui vient après. */
+export function nowView(app) {
+  const { plan, step, meet } = app.trip;
+  const now = plan?.steps?.[step];
+  if (!now) return null;
+  const next = plan.steps[step + 1];
+  const after = next ? (next.item ? shortName(next.item) : 'à pied') : meet ? `rendez-vous avec ${meet.name}` : 'arrivée';
+  return [
+    h('span', { class: 'nowbar__mark' }, now.kind === 'lift' ? icon('lift') : now.kind === 'piste' ? levelMark(now.item) : icon('walk')),
+    h('span', { class: 'row__main' },
+      h('b', {}, stepText(now).title),
+      h('small', {}, h('strong', { id: 'trip-left' }, app.tripWait() ? '' : remaining(app.trip).step), `puis ${after}`)),
+  ];
+}
 
-/** Trajet lancé : ce qu'il faut faire maintenant, ce qui vient après, et de quoi arrêter. */
+/** Barre du bas, trajet lancé. Elle reste mince : en route, c'est la carte qu'on regarde. */
 function runningView(app, goal) {
   const { to, plan, step, open, meet } = app.trip;
   const steps = plan?.steps ?? [];
-  const now = steps[step];
-  const next = steps[step + 1];
-  const waiting = app.tripWait();
+  const wait = app.tripWait();
   const text = remaining(app.trip);
-  const stepMark = (s) => (s.kind === 'lift' ? icon('lift') : s.kind === 'piste' ? levelMark(s.item) : icon('walk'));
   return [
-    h('header', { class: 'trip__head' }, h('span', { class: 'row__main' },
-      h('b', {}, meet ? `${goal}, au pied de ${to.label}` : goal),
-      h('small', { id: 'trip-all' }, waiting ? '' : text.all))),
-    waiting ? h('p', { class: 'trip__wait' }, waiting) : null,
-    plan?.problem ? h('div', { class: 'trip__body' }, problemView(app, plan)) : null,
-    now ? h('div', { class: 'now' },
-      h('span', { class: 'now__mark' }, stepMark(now)),
-      h('span', { class: 'row__main' }, h('b', {}, stepText(now).title),
-        h('small', {}, h('strong', { class: 'now__left', id: 'trip-left' }, waiting ? '' : text.step), arrival(now)))) : null,
-    now ? h('p', { class: 'trip__next' }, 'Ensuite : ', next ? stepText(next).title : meet ? `vous retrouvez ${meet.name}` : 'vous êtes arrivé') : null,
     open ? [
+      h('header', { class: 'trip__head' }, h('span', { class: 'row__main' }, h('b', {}, goal), meet ? h('small', {}, `Au pied de ${to.label}`) : null)),
+      wait ? h('p', { class: 'trip__wait' }, wait.detail) : null,
       h('ol', { class: 'steps' }, steps.map((s, i) => stepRow(s, i, step))),
       meet?.plan?.steps?.length ? [
         h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
         h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1)))] : null,
     ] : null,
-    h('footer', { class: 'trip__foot' },
-      steps.length > 1 ? h('button', { class: 'btn', type: 'button', 'aria-expanded': String(open), onclick: () => app.toggleTrip() }, open ? 'Réduire' : 'Étapes') : null,
-      h('button', { class: 'btn btn--stop', type: 'button', onclick: () => app.endTrip() }, icon('stop'), 'Arrêter le trajet')),
+    plan?.problem ? h('div', { class: 'trip__body' }, problemView(app, plan)) : null,
+    h('footer', { class: 'trip__foot trip__foot--thin' },
+      h('span', { class: `row__main trip__eta${wait ? ' is-waiting' : ''}` },
+        h('b', { id: 'trip-time' }, wait ? wait.title : text.time), h('small', { id: 'trip-at' }, wait ? wait.short : text.at)),
+      steps.length ? h('button', { class: 'btn', type: 'button', 'aria-expanded': String(open), onclick: () => app.toggleTrip() }, open ? 'Réduire' : 'Étapes') : null,
+      h('button', { class: 'btn btn--stop', type: 'button', 'aria-label': 'Arrêter le trajet', onclick: () => app.endTrip() }, icon('stop'), 'Arrêter')),
   ];
 }
 

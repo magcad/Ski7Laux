@@ -3,7 +3,7 @@
 import { $, h, icon } from './dom.js';
 import { distanceMeters, Geolocator } from './geo.js';
 import { formatCode, Group, memberColor, newCode, parseCode } from './group.js';
-import { goPanel, remaining, tripView } from './guide.js';
+import { goPanel, nowView, remaining, tripView } from './guide.js';
 import { SkiMap } from './map.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
 import { domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
@@ -334,15 +334,13 @@ const app = {
       if (from && trip.meet) this.planMeet(from);
       else trip.plan = from && this.network.plan({ from, to: trip.to, byId: this.status.byId, maxLevel: this.settings.get('maxLevel'), anyway: trip.anyway });
     }
-    const steps = trip?.plan?.steps ?? [];
-    const also = (trip?.meet?.plan?.steps ?? []).flatMap((s) => s.line);
     this.drawOther();
     this.saveTrip();
     this.pinGoal(trip?.to);
     this.map.setPin('from', trip && this.from && !this.from.lifts ? this.from : null);
     this.renderCard();
     // Après le rendu : la vue se cadre au-dessus du panneau, dont la hauteur vient de changer.
-    requestAnimationFrame(() => { this.measure(); this.map.setRoute(steps, { fit, also }); });
+    requestAnimationFrame(() => this.drawTrip({ fit }));
   },
 
   /** Le groupe n'a pas à garder un rendez-vous abandonné ou terminé. */
@@ -362,13 +360,22 @@ const app = {
     this.saveTrip();
     this.renderTrip();
     if (this.geo.position && this.geo.status === 'active') this.followTrip(this.geo.position);
+    // Pas encore suivi : le panneau vient de rétrécir, le trajet se recadre dans la place gagnée.
+    if (!trip.tracked && trip.plan?.steps) requestAnimationFrame(() => this.drawTrip({ fit: true }));
+  },
+
+  drawTrip({ fit = false } = {}) {
+    this.measure();
+    this.map.setRoute(this.trip?.plan?.steps ?? [], { fit, also: (this.trip?.meet?.plan?.steps ?? []).flatMap((s) => s.line) });
   },
 
   /** Pourquoi le trajet lancé n'avance pas encore, ou `null` s'il est suivi. */
   tripWait() {
-    if (['denied', 'error', 'unsupported', 'imprecise'].includes(this.geo.status)) return this.geo.message;
-    if (!this.geo.position) return 'Recherche de votre position…';
-    return this.trip.tracked ? null : 'Vous n’êtes pas encore sur les pistes : le suivi commencera tout seul en y arrivant.';
+    if (['denied', 'error', 'unsupported', 'imprecise'].includes(this.geo.status)) return { title: 'Sans GPS', short: 'pas de suivi', detail: this.geo.message };
+    if (!this.geo.position) return { title: 'GPS…', short: 'recherche', detail: 'Recherche de votre position…' };
+    return this.trip.tracked ? null : {
+      title: 'En attente', short: 'loin des pistes', detail: 'Vous n’êtes pas encore sur les pistes : le suivi commencera tout seul en y arrivant.',
+    };
   },
 
   /** Écran allumé pendant le trajet : éteint, le téléphone ne donne plus sa position. */
@@ -429,7 +436,12 @@ const app = {
 
   renderTrip() {
     const node = $('trip');
-    $('live-trip').hidden = !this.trip?.started;
+    const started = Boolean(this.trip?.started);
+    $('live-trip').hidden = !started;
+    document.body.classList.toggle('is-running', started);
+    const now = started && nowView(this);
+    $('nowbar').hidden = !now;
+    if (now) $('nowbar').replaceChildren(...now);
     // Lancé, il reste affiché quoi qu'on touche sur la carte.
     node.hidden = !this.trip || (Boolean(this.selected) && !this.trip.started);
     if (node.hidden) return;
@@ -498,7 +510,7 @@ const app = {
       // Les deux textes seulement : redessiner à chaque seconde ferait perdre un appui.
       const text = remaining(trip);
       if ($('trip-left')) $('trip-left').textContent = text.step;
-      if ($('trip-all')) $('trip-all').textContent = text.all;
+      if ($('trip-time')) { $('trip-time').textContent = text.time; $('trip-at').textContent = text.at; }
     }
   },
 
@@ -772,7 +784,9 @@ async function boot() {
     app.map.setBasemap(app.settings.get('basemap'));
     basemap();
   });
-  $('btn-domain').addEventListener('click', () => app.map.showDomain());
+  // En route, « tout voir » veut dire tout le trajet.
+  $('btn-domain').addEventListener('click', () => { if (app.trip?.plan?.steps?.length) app.map.frameRoute(); else app.map.showDomain(); });
+  $('nowbar').addEventListener('click', () => app.toggleTrip());
   $('btn-locate').addEventListener('click', () => app.locate());
 
   if (app.settings.get('locate') || app.sharing) app.geo.start();

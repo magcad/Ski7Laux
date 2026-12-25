@@ -243,7 +243,7 @@ export class SkiMap extends EventTarget {
   #padding() {
     const wide = window.innerWidth >= 900 && document.body.classList.contains('has-sheet');
     const inset = this.inset?.();
-    return { top: 110, bottom: Math.min((inset?.bottom ?? 80) + 30, window.innerHeight * 0.6), left: wide ? 460 : 30, right: this.steps.length ? 78 : 30 };
+    return { top: (inset?.top ?? 60) + 50, bottom: Math.min((inset?.bottom ?? 80) + 30, window.innerHeight * 0.6), left: wide ? 460 : 30, right: this.steps.length ? 78 : 30 };
   }
 
   /** Recolorie tout d'après le bulletin. */
@@ -351,9 +351,11 @@ export class SkiMap extends EventTarget {
     this.container.classList.toggle('is-guiding', steps.length + also.length > 0);
     for (const [layer, normal] of Object.entries(DIMMED)) this.map.setPaintProperty(layer, 'line-opacity', steps.length + also.length ? normal * 0.4 : normal);
     this.setStep(0);
-    const points = [...steps.flatMap((s) => s.line), ...also];
-    if (fit && points.length) this.#frame(points);
+    this.routePoints = [...steps.flatMap((s) => s.line), ...also];
+    if (fit) this.frameRoute();
   }
+
+  frameRoute() { if (this.routePoints?.length) this.#frame(this.routePoints); }
 
   /** Les étapes déjà faites passent en gris. */
   setStep(current) {
