@@ -24,7 +24,7 @@ import json
 from common import CONFIG_DIR, DATA_DIR, download, read_json, write_json
 
 SOURCE = "https://infomontagne.les7laux.com/plan-pistes-les7laux.php?format=json"
-REFRESH_MIN = 20
+REFRESH_MIN = 10
 ITEM_KEYS = ("id", "name", "kind", "sector", "status", "level", "type", "grooming", "hours", "message")
 
 OG_IMAGE = re.compile(r'property="og:image"\s+content="(https://[^"]+\.jpg)"')
@@ -88,6 +88,14 @@ def main() -> int:
         failures += 1
         print(f"::warning::bulletin de la station : {error}")
 
+    # Avant les webcams : appelé chaque minute, le script ne lit d'ordinaire que le bulletin.
+    now = datetime.now(timezone.utc)
+    if previous and "--force" not in sys.argv and states(previous) == states(current):
+        age = now - datetime.fromisoformat(previous["fetched_at"])
+        if age < timedelta(minutes=REFRESH_MIN):
+            print(f"aucun changement, relevé précédent vieux de {int(age.total_seconds() // 60)} min")
+            return 0
+
     cams = {cam["id"]: cam for cam in current.get("webcams", [])}
     wanted = read_json(CONFIG_DIR / "app.json")["webcams"]
     for cam in wanted:
@@ -101,13 +109,6 @@ def main() -> int:
     if failures == 1 + len(wanted):
         print("aucune source n'a répondu, fichier inchangé")
         return 1
-
-    now = datetime.now(timezone.utc)
-    if previous and "--force" not in sys.argv and states(previous) == states(current):
-        age = now - datetime.fromisoformat(previous["fetched_at"])
-        if age < timedelta(minutes=REFRESH_MIN):
-            print(f"aucun changement, relevé précédent vieux de {int(age.total_seconds() // 60)} min")
-            return 0
 
     current["fetched_at"] = now.isoformat(timespec="seconds")
     write_json(path, current, compact=True)

@@ -3,34 +3,55 @@ name: Relever remontées, pistes et webcams
 # Ni le bulletin de la station ni Skaping n'envoient d'en-tête CORS : ils sont illisibles
 # depuis la page publiée. Ce job les relève côté serveur et commite le résultat.
 #
-# GitHub ne garantit pas l'heure des tâches planifiées : le 26 décembre 2026, aucune n'est
-# partie entre 6 h et 10 h. On ne compte donc pas sur un lancement par relevé : un seul
-# lancement relève toutes les 10 minutes pendant des heures, et le suivant, mis en attente
-# par `concurrency`, prend la suite quand il se termine.
+# La station publie un bulletin toutes les 5 minutes : on le lit chaque minute. Un changement
+# est commité aussitôt ; sinon, un commit toutes les 10 minutes environ.
+#
+# GitHub ne garantit pas l'heure des tâches planifiées (le 26 décembre 2026, aucune n'est
+# partie entre 6 h et 10 h). Les séries s'enchaînent donc toutes seules :
+#   - un job dure 6 h au plus : avant la fin, chaque série lance la suivante ;
+#   - la dernière du jour lance celle du lendemain, retenue 11 h par le minuteur de
+#     l'environnement « nuit » (Settings > Environments), sans occuper de machine.
+# La planification ne sert plus qu'à démarrer la saison, et à repartir après une panne.
 on:
   schedule:
-    # Dès 2 h UTC, pour qu'un lancement en retard soit quand même là à l'ouverture.
     - cron: "7-59/20 2-17 * 11,12,1-4 *"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Laisser vide (« jour » ou « nuit » : réservé à l'enchaînement)"
+        default: ""
+      duree:
+        description: "Durée de la série, en secondes"
+        default: "19800"
 
 permissions:
   contents: write
-
-concurrency:
-  group: status
-  # Lancé à la main : prend la place de la série en cours et relève tout de suite.
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  actions: write # lancer la série suivante
 
 jobs:
+  nuit:
+    if: inputs.suite == 'nuit'
+    runs-on: ubuntu-latest
+    environment: nuit
+    steps:
+      - run: date -u
+
   fetch:
+    needs: nuit
+    if: ${{ !cancelled() && needs.nuit.result != 'failure' }}
+    # Une seule série à la fois ; une autre, au plus, attend son tour.
+    concurrency:
+      group: status
+      # Lancé à la main : prend la place de la série en cours et relève tout de suite.
+      cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && inputs.suite == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      OPEN_H: 5     # 6 h en hiver, 7 h en été
-      CLOSE_H: 18   # 19 h en hiver, 20 h en été
-      EVERY_S: 600
-      LAST_S: 19800 # 5 h 30 : GitHub coupe un job à 6 h
-      FIRST: ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+      OPEN_H: 5   # UTC : 6 h en hiver, 7 h en été
+      CLOSE_H: 18 # UTC : 19 h en hiver, 20 h en été
+      EVERY_S: 60
+      LAST_S: ${{ inputs.duree || '19800' }} # 5 h 30 : GitHub coupe un job à 6 h
+      FIRST: ${{ github.event_name == 'workflow_dispatch' && inputs.suite == '' && '--force' || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -39,6 +60,7 @@ jobs:
           python-version: "3.12"
 
       - name: Relever jusqu'à la fermeture
+        id: serie
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -60,6 +82,22 @@ jobs:
 
           if [ -n "$FIRST" ]; then turn "$FIRST"; sleep "$EVERY_S"; fi
           while [ "$SECONDS" -lt "$LAST_S" ] && [ "$(hour)" -lt "$CLOSE_H" ]; do
-            if [ "$(hour)" -ge "$OPEN_H" ]; then turn ""; fi
+            if [ "$(hour)" -ge "$OPEN_H" ]; then
+              turn ""
+              # Seule une série qui a travaillé en lance une autre : jamais de boucle à vide.
+              [ -n "$WORKED" ] || { WORKED=1; echo "active=1" >> "$GITHUB_OUTPUT"; }
+            fi
             sleep "$EVERY_S"
           done
+
+      - name: Lancer la série suivante
+        # Même après une erreur ; pas si la série a été remplacée à la main.
+        if: ${{ !cancelled() && steps.serie.outputs.active == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ $((10#$(date -u +%H))) -lt "$CLOSE_H" ]; then suite=jour; else suite=nuit; fi
+          case "$(date -u -d tomorrow +%m)" in
+            11|12|01|02|03|04) gh workflow run status.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f suite="$suite" ;;
+            *) echo "saison terminée" ;;
+          esac

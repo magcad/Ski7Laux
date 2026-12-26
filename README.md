@@ -72,10 +72,12 @@ test/                     node --test test/
 | Relief, altitudes, forêts, photo aérienne | IGN Géoplateforme (RGE ALTI, BD TOPO), Etalab 2.0 |
 
 Le bulletin et Skaping n'envoient pas d'en-tête CORS, la page ne peut donc pas les lire
-elle-même. `status.yml` les relève toutes les 10 minutes environ et commite le résultat.
-GitHub retarde parfois ces tâches de plusieurs heures : un seul lancement relève donc pendant
-5 h 30, et le suivant prend la suite. L'âge du relevé est toujours affiché, en orange au-delà
-de 45 minutes. Pour relancer à la main : onglet Actions, « Relever remontées… », « Run workflow ».
+elle-même. La station publie un bulletin toutes les 5 minutes ; `status.yml` le lit chaque
+minute de 6 h à 19 h, commite aussitôt un changement, et sinon toutes les 10 minutes environ.
+Les séries de relevés s'enchaînent toutes seules, d'un jour à l'autre, sans dépendre de
+l'horaire de GitHub, qui prend parfois des heures de retard. L'âge du relevé est toujours
+affiché, en orange au-delà de 45 minutes. Pour relancer à la main : onglet Actions,
+« Relever remontées… », « Run workflow ».
 
 Limites connues des tracés :
 

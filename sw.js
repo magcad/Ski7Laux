@@ -4,7 +4,7 @@
 // Seule exception, les tuiles IGN : elles ne changent pas d'une journée à l'autre, on les
 // sert depuis la réserve. Une carte déjà vue reste donc visible hors réseau.
 
-const CACHE = 'ski7laux-2026-12-25.8';
+const CACHE = 'ski7laux-2026-12-26.1';
 const TILES = 'ski7laux-tuiles-1';
 const MAX_TILES = 1500;
 
