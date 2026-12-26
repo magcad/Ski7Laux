@@ -2,12 +2,15 @@ name: Relever remontées, pistes et webcams
 
 # Ni le bulletin de la station ni Skaping n'envoient d'en-tête CORS : ils sont illisibles
 # depuis la page publiée. Ce job les relève côté serveur et commite le résultat.
+#
+# GitHub ne garantit pas l'heure des tâches planifiées : le 26 décembre 2026, aucune n'est
+# partie entre 6 h et 10 h. On ne compte donc pas sur un lancement par relevé : un seul
+# lancement relève toutes les 10 minutes pendant des heures, et le suivant, mis en attente
+# par `concurrency`, prend la suite quand il se termine.
 on:
   schedule:
-    # Toutes les 10 min de 5 h à 17 h 59 UTC (6 h - 19 h en hiver), de novembre à avril.
-    # GitHub retarde souvent les tâches planifiées de quelques minutes : l'application
-    # affiche donc toujours l'âge du relevé.
-    - cron: "3-59/10 5-17 * 11,12,1-4 *"
+    # Dès 2 h UTC, pour qu'un lancement en retard soit quand même là à l'ouverture.
+    - cron: "7-59/20 2-17 * 11,12,1-4 *"
   workflow_dispatch:
 
 permissions:
@@ -15,12 +18,19 @@ permissions:
 
 concurrency:
   group: status
-  cancel-in-progress: false
+  # Lancé à la main : prend la place de la série en cours et relève tout de suite.
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
+    env:
+      OPEN_H: 5     # 6 h en hiver, 7 h en été
+      CLOSE_H: 18   # 19 h en hiver, 20 h en été
+      EVERY_S: 600
+      LAST_S: 19800 # 5 h 30 : GitHub coupe un job à 6 h
+      FIRST: ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -28,20 +38,28 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Relever
-        # Lancé à la main : on veut un relevé frais, même si le précédent est récent.
-        run: python tools/fetch_status.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
-
-      - name: Commiter si le relevé a changé
+      - name: Relever jusqu'à la fermeture
         run: |
-          if git diff --quiet -- data/status.json; then
-            echo "rien à commiter"
-            exit 0
-          fi
-          summary=$(python -c "import json;c=json.load(open('data/status.json'))['counts'];print(f\"{c['lifts']['open']}/{c['lifts']['total']} remontées, {c['trails']['open']}/{c['trails']['total']} pistes\")")
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/status.json
-          git commit -m "état du domaine : ${summary}"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push
+
+          collect() {
+            # Repartir du dépôt à jour : le site a pu changer pendant la série.
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD || return 1
+            timeout 120 python tools/fetch_status.py $1 || return 1
+            git diff --quiet -- data/status.json && return 0
+            summary=$(python -c "import json;c=json.load(open('data/status.json'))['counts'];print(f\"{c['lifts']['open']}/{c['lifts']['total']} remontées, {c['trails']['open']}/{c['trails']['total']} pistes\")")
+            git commit -q -m "état du domaine : ${summary}" -- data/status.json || return 1
+            git push -q origin "HEAD:$GITHUB_REF_NAME"
+          }
+
+          hour() { echo $((10#$(date -u +%H))); }
+
+          # Un raté (réseau, dépôt modifié au même instant) attend simplement le tour suivant.
+          turn() { collect "$1" && echo "$(date -u +%H:%M) relevé fait" || echo "::warning::$(date -u +%H:%M) relevé manqué"; }
+
+          if [ -n "$FIRST" ]; then turn "$FIRST"; sleep "$EVERY_S"; fi
+          while [ "$SECONDS" -lt "$LAST_S" ] && [ "$(hour)" -lt "$CLOSE_H" ]; do
+            if [ "$(hour)" -ge "$OPEN_H" ]; then turn ""; fi
+            sleep "$EVERY_S"
+          done

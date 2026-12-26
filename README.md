@@ -73,8 +73,9 @@ test/                     node --test test/
 
 Le bulletin et Skaping n'envoient pas d'en-tête CORS, la page ne peut donc pas les lire
 elle-même. `status.yml` les relève toutes les 10 minutes environ et commite le résultat.
-GitHub retarde parfois ces tâches : l'âge du relevé est toujours affiché, en orange au-delà
-de 45 minutes.
+GitHub retarde parfois ces tâches de plusieurs heures : un seul lancement relève donc pendant
+5 h 30, et le suivant prend la suite. L'âge du relevé est toujours affiché, en orange au-delà
+de 45 minutes. Pour relancer à la main : onglet Actions, « Relever remontées… », « Run workflow ».
 
 Limites connues des tracés :
 
