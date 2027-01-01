@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { closingTime, domainMode, Network, progress, timeLeft } from '../src/route.js';
+import { closingTime, domainMode, Network, progress, REGROUP_S, timeLeft } from '../src/route.js';
 
 const file = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
 const json = (path) => JSON.parse(file(path));
@@ -172,4 +172,27 @@ test('rendez-vous : fermetures, niveaux de chacun, personne au loin', () => {
   const lifts = items.filter((i) => i.kind === 'lifts').map((i) => i.id);
   const shut = net.meet({ me, them: place('Le Pleynet'), byId: bulletin(lifts.slice(1)), maxLevel: 'RED', now: at(11) });
   assert.ok(shut.problem === 'apart' || shut.lift === lifts[0]);
+});
+
+test('durées : la vitesse du siège, cinq minutes pour se retrouver, puis la descente', () => {
+  const pincerie = { lifts: [id('TSF Pincerie')] };
+  const up = go(pincerie, { ...pincerie, top: true });
+  assert.deepEqual(up.steps.map((s) => s.kind), ['lift']);
+  assert.ok(Math.abs(up.time - 15 * 60) < 30, `Pincerie : ${Math.round(up.time)} s`);
+
+  // La pause compte une fois par remontée, avant de repartir, et le total reste juste.
+  const trip = go(village['Le Pleynet'], village.Pipay);
+  const lifts = trip.steps.filter((s) => s.kind === 'lift').length;
+  assert.ok(lifts > 0);
+  assert.equal(trip.steps.reduce((sum, s) => sum + s.pause, 0), lifts * REGROUP_S);
+  assert.ok(Math.abs(trip.steps.reduce((sum, s) => sum + s.time, 0) - trip.time) < 1);
+
+  // Au pied de l'étape, tout reste à faire ; une fois reparti du sommet, la pause est passée.
+  const after = trip.steps.findIndex((s) => s.pause);
+  const rest = trip.steps.slice(after).reduce((sum, s) => sum + s.time, 0);
+  const long = [trip.steps[after].approach, trip.steps[after].line, trip.steps[after].tail].filter(Boolean)
+    .flatMap((l) => l.slice(1).map((p, i) => Math.hypot((p[0] - l[i][0]) * 111320 * Math.cos((45.257 * Math.PI) / 180), (p[1] - l[i][1]) * 111320)))
+    .reduce((sum, d) => sum + d, 0);
+  assert.ok(Math.abs(timeLeft(trip.steps, after, long) - rest) < 1);
+  assert.ok(timeLeft(trip.steps, after, long - 60) < rest - REGROUP_S);
 });

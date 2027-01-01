@@ -201,6 +201,8 @@ body:has(.trip:not([hidden])) #btn-go { display: none; }
 .step[aria-current] { background: var(--surface-2); }
 .step[aria-current] .step__n { background: #ff6a00; color: #1d0c00; }
 .step.is-done { opacity: .5; }
+.step--pause { min-height: 34px; padding-left: 3.1rem; color: var(--muted); font-size: .85rem; }
+.step--pause svg { width: 18px; height: 18px; flex: none; margin: 0 2px; }
 .step__mark { width: 22px; flex: none; display: grid; place-items: center; }
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 .trio .btn { padding: 0 .3rem; }

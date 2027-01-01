@@ -85,7 +85,7 @@ const WALK = 'À pied ou en poussant';
 export function stepText(step) {
   const { kind, item, from, to, length } = step;
   if (kind === 'walk' || !item) return { title: WALK, detail: `${meters(length)}${to > from + 3 ? `, ${to - from} m à monter` : ''}` };
-  if (kind === 'lift') return { title: `Montez avec ${shortName(item)}`, detail: `${liftType(item)} · ${meters(from)} → ${meters(to)}` };
+  if (kind === 'lift') return { title: `Montez avec ${shortName(item)}`, detail: `${liftType(item)} · ${meters(from)} → ${meters(to)}${step.join >= 60 ? ` · après ${formatDuration(step.join)} à pied` : ''}` };
   const flat = from - to < length * 0.01;
   return {
     title: `${flat ? 'Suivez' : 'Descendez'} ${item.name}`,
@@ -93,12 +93,20 @@ export function stepText(step) {
   };
 }
 
+/** Chaque étape avec sa durée ; entre une remontée et la suite, le temps de se retrouver. */
 function stepRow(step, i, current) {
+  const row = stepLine(step, i, current);
+  if (!step.pause || i < current) return [row];
+  return [h('li', { class: 'step step--pause' }, icon('group'), h('span', { class: 'row__main' }, 'Se retrouver en haut'), h('span', { class: 'row__end' }, formatDuration(step.pause))), row];
+}
+
+function stepLine(step, i, current) {
   const { title, detail } = stepText(step);
   const mark = step.kind === 'lift' ? icon('lift') : step.kind === 'piste' ? levelMark(step.item) : icon('walk');
   return h('li', { class: `step${i < current ? ' is-done' : ''}`, 'aria-current': i === current ? 'step' : null },
     h('span', { class: 'step__n' }, String(i + 1)), h('span', { class: 'step__mark' }, mark),
-    h('span', { class: 'row__main' }, h('b', {}, title), h('small', {}, detail)));
+    h('span', { class: 'row__main' }, h('b', {}, title), h('small', {}, detail)),
+    h('span', { class: 'row__end' }, formatDuration(step.time - step.pause - step.join)));
 }
 
 /** Rendez-vous : combien de temps pour chacun, et l'envoi de la proposition. */
@@ -168,10 +176,10 @@ function runningView(app, goal) {
     open ? [
       h('header', { class: 'trip__head' }, h('span', { class: 'row__main' }, h('b', {}, goal), meet ? h('small', {}, `Au pied de ${to.label}`) : null)),
       wait ? h('p', { class: 'trip__wait' }, wait.detail) : null,
-      h('ol', { class: 'steps' }, steps.map((s, i) => stepRow(s, i, step))),
+      h('ol', { class: 'steps' }, steps.flatMap((s, i) => stepRow(s, i, step))),
       meet?.plan?.steps?.length ? [
         h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
-        h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1)))] : null,
+        h('ol', { class: 'steps' }, meet.plan.steps.flatMap((s, i) => stepRow(s, i, -1)))] : null,
     ] : null,
     plan?.problem ? h('div', { class: 'trip__body' }, problemView(app, plan)) : null,
     h('footer', { class: 'trip__foot trip__foot--thin' },
@@ -199,7 +207,7 @@ export function tripView(app) {
 
   const lifts = plan.steps.filter((s) => s.kind === 'lift').length;
   const count = `${lifts} remontée${lifts > 1 ? 's' : ''}`;
-  const rows = plan.steps.map((s, i) => stepRow(s, i, step));
+  const rows = (open ? plan.steps : plan.steps.slice(0, 2)).flatMap((s, i) => stepRow(s, i, step));
   const advice = [
     NOTES[plan.mode] ? h('p', { class: 'hint' }, NOTES[plan.mode]) : null,
     plan.faster ? h('button', { class: 'btn', type: 'button', onclick: () => app.setLevel(plan.faster.level) },
@@ -209,10 +217,10 @@ export function tripView(app) {
     meet ? head(goal, `Au pied de ${to.label}`)
       : head(`${goal} · ${formatDuration(plan.time)}`, `Depuis ${origin?.label ?? 'le départ'} · ${lifts ? count : 'sans remontée'}`),
     meet ? meetView(app) : null,
-    h('ol', { class: 'steps' }, open ? rows : rows.slice(0, 2)),
+    h('ol', { class: 'steps' }, rows),
     open && meet?.plan?.steps?.length ? [
       h('h3', { class: 'trip__title' }, `Trajet de ${meet.name}`),
-      h('ol', { class: 'steps' }, meet.plan.steps.map((s, i) => stepRow(s, i, -1))),
+      h('ol', { class: 'steps' }, meet.plan.steps.flatMap((s, i) => stepRow(s, i, -1))),
     ] : null,
     advice?.length ? h('div', { class: 'trip__body' }, advice) : null,
     open ? h('div', { class: 'trip__body' },

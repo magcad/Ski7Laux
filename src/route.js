@@ -12,22 +12,32 @@ const dist = (a, b) => Math.hypot((a[0] - b[0]) * M_LON, (a[1] - b[1]) * M_LAT);
 
 export const LEVEL_ORDER = ['GREEN', 'BLUE', 'RED', 'BLACK'];
 
-// Vitesses d'un skieur tranquille, pauses comprises (m/s).
+// Vitesses d'un skieur moyen, petits arrêts compris (m/s) : 13 à 18 km/h.
 const SKI_SPEED = { GREEN: 4, BLUE: 5, RED: 4.5, BLACK: 3.5 };
 // À durée comparable, on préfère la piste facile.
 const DISLIKE = { GREEN: 1, BLUE: 1, RED: 1.25, BLACK: 1.7 };
 const PUSH_SPEED = 1.1;       // à plat, en poussant
 const CLIMB_S_PER_M = 12;     // chaque mètre remonté à pied
+// Vitesse réelle le long du câble (m/s). Débrayables et téléskis : vitesse du constructeur
+// moins 15 %, pour les ralentissements. Télésièges fixes : mesurée sur place à la Pincerie,
+// 15 min pour 1 200 m, quand le constructeur en annonce 8 ; les deux autres sont supposés
+// tourner pareil.
 const LIFT_SPEED = {
-  DETACHABLE_CHAIRLIFT: 4.5, COMBINED_CHAIR_GONDOLA_LIFT: 4.5, CHAIRLIFT: 2.3, SURFACE_LIFT: 2.8, MAGIC_CARPET: 0.7,
+  DETACHABLE_CHAIRLIFT: 3.8, COMBINED_CHAIR_GONDOLA_LIFT: 4.25, CHAIRLIFT: 1.34, SURFACE_LIFT: 2.4, MAGIC_CARPET: 0.6,
 };
-const WAIT_S = 240;           // attente et embarquement
+const LIFT_SPEED_OF = {
+  1556: 4.25, // Chamois, 5 m/s
+  1523: 4.45, // Oursière, 5,25 m/s
+  1557: 4.5,  // Gypaète, 5,3 m/s
+};
+export const REGROUP_S = 300; // en haut de chaque remontée, le temps de retrouver les amis
 const CHANGE_COST_S = 90;     // une remontée de plus se paie : trajet simple d'abord
 
 export const REACH_M = 300;   // distance d'une piste au-delà de laquelle on n'y guide pas
 export const FAR_M = 1000;    // au-delà, il n'y a plus rien à guider
 const STROLL_M = 250;         // dans un village, on y va à pied plutôt qu'à ski
 const STROLL_CLIMB_M = 15;
+const MINOR_WALK_M = 160;     // plus court, un bout de chemin n'est pas une étape
 
 /**
  * Quels éléments compter comme praticables.
@@ -73,6 +83,8 @@ function slice(line, from, to) {
   return out;
 }
 
+/** Longueur suivant la pente : c'est celle que parcourt un siège. */
+const cableLength = (line) => line.slice(1).reduce((sum, p, i) => sum + Math.hypot(dist(line[i], p), p[2] - line[i][2]), 0);
 const lineLength = (line) => line.slice(1).reduce((sum, p, i) => sum + dist(line[i], p), 0);
 const climbOf = (line) => line.slice(1).reduce((sum, p, i) => sum + Math.max(0, p[2] - line[i][2]), 0);
 
@@ -203,7 +215,7 @@ export class Network {
       if ((ctx.mode === 'live' || ctx.quick) && ctx.riding !== edge && ctx.now + elapsed * 1000 > closingTime(item, ctx.now)) return null;
       // Sans horaire connu, on ne promet pas à quelqu'un qu'il pourra rentrer par là.
       if (ctx.quick && closingTime(item, ctx.now) === Infinity) return null;
-      const time = (ctx.riding === edge ? 0 : WAIT_S) + length / (LIFT_SPEED[item?.type] ?? 2.5);
+      const time = cableLength(line) / (LIFT_SPEED_OF[edge.id] ?? LIFT_SPEED[item?.type] ?? 2.5);
       return { time, cost: time + CHANGE_COST_S };
     }
     const climb = climbOf(line);
@@ -221,11 +233,17 @@ export class Network {
     return { time, cost: time * (DISLIKE[level] ?? 1) };
   }
 
-  /** Plus courts chemins depuis un lieu : pour chaque nœud, { cost, time, prev, leg }. */
+  /**
+   * Plus courts chemins depuis un lieu : pour chaque nœud, { cost, time, pause, prev, leg }.
+   * `time` est l'heure d'arrivée au nœud ; `pause`, ce qu'on y attend avant de repartir, en
+   * sortant d'une remontée. La pause est tout de suite dans le coût, pour choisir le chemin.
+   */
   #explore(from, ctx) {
     const best = new Array(this.nodes.length).fill(null);
     const open = [];
     const relax = (node, label) => {
+      label.pause = label.leg.edge?.k === 'lift' ? REGROUP_S : 0;
+      label.cost += label.pause;
       if (best[node] && best[node].cost <= label.cost) return;
       best[node] = label;
       open.push([label.cost, node]);
@@ -244,21 +262,27 @@ export class Network {
       const here = best[node];
       if (cost > here.cost) continue;
       for (const { edge, to, line } of this.out[node]) {
-        const w = this.#weigh(edge, line, ctx, here.time);
-        if (w) relax(to, { cost: here.cost + w.cost, time: here.time + w.time, prev: node, leg: { edge, line, time: w.time } });
+        const w = this.#weigh(edge, line, ctx, here.time + here.pause);
+        if (w) relax(to, { cost: here.cost + w.cost, time: here.time + here.pause + w.time, prev: node, leg: { edge, line, time: here.pause + w.time, pause: here.pause } });
       }
     }
     return best;
+  }
+
+  /** Du dernier nœud à l'arrivée, ou `null`. Arrivé au pied du but, on ne s'attend plus. */
+  #finish(base, end, ctx) {
+    if (!base) return null;
+    const pause = lineLength(end.line) < MINOR_WALK_M ? 0 : base.pause;
+    const w = this.#weigh(end.edge, end.line, ctx, base.time + pause);
+    return w && { cost: base.cost + w.cost + (end.extra ?? 0), time: base.time + pause + w.time, leg: { edge: end.edge, line: end.line, time: pause + w.time, pause } };
   }
 
   #search(from, to, ctx) {
     const best = this.#explore(from, ctx);
     let win = null;
     for (const end of this.#ends(to)) {
-      const base = best[end.from];
-      const w = base && this.#weigh(end.edge, end.line, ctx, base.time);
-      const cost = w ? base.cost + w.cost + (end.extra ?? 0) : Infinity;
-      if (cost < (win?.cost ?? Infinity)) win = { cost, time: base.time + w.time, node: end.from, leg: { edge: end.edge, line: end.line, time: w.time } };
+      const done = this.#finish(best[end.from], end, ctx);
+      if (done && done.cost < (win?.cost ?? Infinity)) win = { ...done, node: end.from };
     }
     // Départ et arrivée sur le même tronçon, l'arrivée en aval : tout droit.
     if (!from.lifts && !to.lifts) {
@@ -332,11 +356,7 @@ export class Network {
     return places.map((to) => {
       const stroll = this.#stroll(from, to);
       if (stroll) return stroll.time;
-      const all = this.#ends(to).map((end) => {
-        const base = best[end.from];
-        const w = base && this.#weigh(end.edge, end.line, ctx, base.time);
-        return w ? base.time + w.time : Infinity;
-      });
+      const all = this.#ends(to).map((end) => this.#finish(best[end.from], end, ctx)?.time ?? Infinity);
       const time = Math.min(...all);
       return time < Infinity ? time : null;
     });
@@ -415,23 +435,28 @@ export class Network {
   /** Tronçons → étapes qu'on peut dire à voix haute. */
   #steps(legs, byId) {
     const steps = [];
-    for (const { edge, line, time } of legs) {
+    for (const { edge, line, time, pause = 0 } of legs) {
       const last = steps.at(-1);
       const kind = edge.k === 'lift' || edge.k === 'piste' ? edge.k : 'walk';
       if (last && last.kind === kind && last.id === (edge.id ?? null)) {
         last.line = [...last.line, ...line.slice(1)];
         last.time += time;
-      } else steps.push({ kind, id: edge.id ?? null, line: [...line], time });
+        last.pause += pause;
+      } else steps.push({ kind, id: edge.id ?? null, line: [...line], time, pause, join: 0 });
     }
     // Traverser une piste sur 40 m ou pousser jusqu'au portillon n'est pas une étape : on
     // rattache le bout de chemin à la voisine, sans perdre son tracé.
-    const isMinor = (s) => s.kind !== 'lift' && lineLength(s.line) < (s.kind === 'walk' ? 160 : 100);
+    const isMinor = (s) => s.kind !== 'lift' && lineLength(s.line) < (s.kind === 'walk' ? MINOR_WALK_M : 100);
     for (let i = 0; i < steps.length && steps.length > 1;) {
       if (!isMinor(steps[i])) { i += 1; continue; }
       const [minor] = steps.splice(i, 1);
       const next = steps[i];
       const previous = steps[i - 1];
       (next ?? previous).time += minor.time;
+      if (next) {
+        next.pause += minor.pause;
+        if (next.kind === 'lift') next.join += minor.time - minor.pause; // pour rejoindre la gare
+      }
       // Vers la suivante si c'est une descente, sinon à la fin de la précédente ; jamais
       // dans une remontée, dont le tracé doit rester celui du câble.
       if (next && next.kind !== 'lift') next.line = [...minor.line, ...next.line.slice(1)];
@@ -441,6 +466,7 @@ export class Network {
       if (previous && next && previous.kind === next.kind && previous.id === next.id && previous.kind !== 'lift') {
         previous.line = [...previous.line, ...next.line.slice(1)];
         previous.time += next.time;
+        previous.pause += next.pause;
         steps.splice(i, 1);
         i -= 1;
       }
@@ -512,7 +538,9 @@ export function timeLeft(steps, step, left) {
   const now = steps[step];
   const full = [now.approach, now.line, now.tail].reduce((sum, line) => sum + (line ? lineLength(line) : 0), 0);
   const share = full ? Math.min(1, left / full) : 0;
-  return now.time * share + steps.slice(step + 1).reduce((sum, s) => sum + s.time, 0);
+  // Dès qu'on est reparti, la pause du sommet est derrière soi.
+  const pause = now.pause ?? 0;
+  return (now.time - pause) * share + (full - left < 40 ? pause : 0) + steps.slice(step + 1).reduce((sum, s) => sum + s.time, 0);
 }
 
 export const formatDuration = (seconds) => {

@@ -97,8 +97,9 @@ altitude IGN. Un lieu proche mais plus haut n'est proposé que par la remontée 
 - La difficulté maximale se choisit (bleue par défaut) ; l'application signale une piste plus
   difficile qui ferait gagner au moins un quart d'heure.
 - Les itinéraires Freeski et le snowpark sont exclus.
-- Les durées sont des **estimations** : vitesse d'un skieur tranquille, quatre minutes par
-  remontée pour l'attente. Elles ignorent l'affluence réelle.
+- Les durées sont des **estimations** : la montée à la vitesse de chaque remontée (`LIFT_SPEED`
+  dans `src/route.js` ; 15 minutes pour la Pincerie), 5 minutes en haut pour se retrouver, puis
+  la descente d'un skieur moyen. Elles ignorent l'affluence réelle.
 - Les raccords entre pistes sont déduits d'OpenStreetMap et du relief, pas relevés sur place.
 
 ### Rentrer à temps
