@@ -12,6 +12,7 @@ export const DEFAULTS = {
   home: null,          // village où rentrer le soir
   journal: null,       // bilan du jour (voir journal.js) : remis à zéro le lendemain
   seenMeets: [],       // rendez-vous déjà montrés
+  lastVisit: null,     // jour du dernier passage compté (voir visit.js)
   memberId: null,
   memberName: '',
   groupCode: null,

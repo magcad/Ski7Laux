@@ -59,6 +59,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Ouvrir les compteurs de fréquentation des prochains jours
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/open_days.py
+
       - name: Relever jusqu'à la fermeture
         id: serie
         run: |

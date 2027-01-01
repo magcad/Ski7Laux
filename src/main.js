@@ -15,6 +15,7 @@ import { Settings, today } from './settings.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
 import { feedbackUrl } from './feedback.js';
+import { countVisit } from './visit.js';
 import { PanViewer } from './viewer.js';
 import { Weather } from './weather.js';
 
@@ -900,7 +901,10 @@ async function boot() {
     app.tune();
     app.keepAwake();
     if (document.hidden) app.saveJournal();
-    else if (app.tab === 'journee') app.weather.refresh();
+    else {
+      countVisit(app.settings); // restée ouverte depuis la veille
+      if (app.tab === 'journee') app.weather.refresh();
+    }
     // Avant que le téléphone ne se taise, le groupe reçoit la position la plus fraîche.
     if (document.hidden && app.sharing && app.geo.position) {
       app.group.last = null;
@@ -991,6 +995,7 @@ async function boot() {
   await firstStatus;
   app.onStatus();
   app.onGroup();
+  countVisit(app.settings);
 
   const [graph, heights] = await network;
   app.network = new Network(graph, heights && new Int16Array(heights));

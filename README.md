@@ -8,6 +8,8 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
 📲 **[L'installer sur son téléphone : guide en images](INSTALLER.md)**
 ([iPhone](INSTALLER.md#iphone) · [Android](INSTALLER.md#android)), gratuit, une minute, sans compte
 
+📊 **[Fréquentation](https://magcad.github.io/Ski7Laux/frequentation.html)** : combien d'appareils ouvrent l'application chaque jour
+
 > Application personnelle, sans lien avec la station. Sur place, la signalisation et les
 > consignes des pisteurs font foi.
 
@@ -43,6 +45,7 @@ Même principe que ReliefLac : modules ES natifs, aucun build, site statique sur
 ```
 index.html app.css src/   application
 vendor/                   MapLibre GL JS, vendorisé
+frequentation.html        nombre d'appareils par jour, page à part
 config/app.json           webcams, relais du groupe, fréquence d'actualisation
 config/pistes.json        rapprochement tracés OpenStreetMap ↔ bulletin officiel
 data/status.json          états et webcams, réécrit par le workflow
@@ -128,6 +131,24 @@ adresses IP. Quiconque possède le code voit en revanche le groupe : ne le publi
   position connue, avec son âge.
 - Ces relais sont gratuits et sans garantie : ce n'est pas un outil de secours. Numéro
   d'urgence : 112.
+
+## Fréquentation
+
+La [page de fréquentation](https://magcad.github.io/Ski7Laux/frequentation.html) montre le nombre
+d'appareils par jour, et rien d'autre. Ni cookie, ni identifiant, ni outil de mesure extérieur.
+
+- Une fois par jour, l'application télécharge un petit fichier « du jour » joint à une
+  [release](https://github.com/magcad/Ski7Laux/releases) du dépôt ; GitHub en compte les
+  téléchargements. La demande ne porte ni nom, ni position, ni groupe, ni page d'origine, seulement
+  un numéro au hasard, neuf à chaque fois et gardé nulle part : sans lui, GitHub ne compterait
+  qu'une fois tous les téléphones d'une même connexion.
+- Pour ne pas compter deux fois, le téléphone retient **la date de son dernier passage**. Elle y
+  reste, et n'est plus prise en compte après treize mois.
+- Le réglage « Ne pas me suivre » (Do Not Track) ou « contrôle global de la confidentialité » du
+  navigateur, quand il existe, vaut refus : l'appareil n'est pas compté.
+- Le compteur est, comme le site, hébergé par GitHub, qui reçoit l'adresse IP des visiteurs. Le
+  projet ne la voit pas et ne la conserve pas.
+- `tools/open_days.py` ouvre les compteurs d'avance ; le relevé automatique le lance chaque jour.
 
 ## Météo et bilan du jour
 
