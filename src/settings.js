@@ -11,7 +11,6 @@ export const DEFAULTS = {
   trip: null,          // trajet en cours, { day, to, from } : il survit à un rechargement
   home: null,          // village où rentrer le soir
   journal: null,       // bilan du jour (voir journal.js) : remis à zéro le lendemain
-  runs: null,          // descentes mesurées, { day, list } : effacées le lendemain
   seenMeets: [],       // rendez-vous déjà montrés
   memberId: null,
   memberName: '',
@@ -24,7 +23,10 @@ export const DEFAULTS = {
 export class Settings {
   constructor(storage = globalThis.localStorage) {
     this.storage = storage;
-    this.values = { ...DEFAULTS, ...this.#load() };
+    // `runs` : vitesses enregistrées par les versions d'avant 2027, qu'on ne garde pas.
+    const { runs, ...saved } = this.#load();
+    this.values = { ...DEFAULTS, ...saved };
+    if (runs !== undefined) this.update({});
   }
 
   get(key) { return this.values[key]; }

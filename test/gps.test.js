@@ -1,16 +1,11 @@
-// Rythme du GPS et mesure de descente. node --test test/
+// Rythme du GPS. node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gpsPace } from '../src/pace.js';
-import { Descent, kmh } from '../src/descent.js';
 import { Geolocator } from '../src/geo.js';
-import { Network } from '../src/route.js';
-import { readFileSync } from 'node:fs';
 
 // Absent de Node 18.
 globalThis.CustomEvent ??= class extends Event { constructor(type, { detail } = {}) { super(type); this.detail = detail; } };
-
-const M_LAT = 111320;
 
 /** GPS simulé : 2 s pour accrocher, puis une position par seconde. Compte ses secondes de marche. */
 function fakeGps(where = (t) => [6, 45.25 + t * 0]) {
@@ -125,7 +120,6 @@ test('rythme : selon ce qui sert', () => {
   const base = { mapVisible: true };
   const trip = { tracked: true, off: 0, lift: false, left: 900, speed: 8 };
   assert.equal(gpsPace({ ...base, hidden: true }), null);
-  assert.equal(gpsPace({ ...base, hidden: true, measuring: true }), 0);
   assert.equal(gpsPace({ ...base, hidden: true, sharing: true }), 30);
   assert.equal(gpsPace({ ...base, pocket: true, sharing: true }), 9);
   assert.equal(gpsPace({ ...base, pocket: true, still: true }), 9);
@@ -138,111 +132,4 @@ test('rythme : selon ce qui sert', () => {
   assert.equal(gpsPace({ ...base, trip: { ...trip, lift: true } }), 20);
   assert.equal(gpsPace({ ...base, trip: { ...trip, left: 100 } }), 0);
   assert.equal(gpsPace({ ...base, trip: { ...trip, off: 1 } }), 0);
-});
-
-/** Descente plein nord : `speeds` en m/s, une par seconde. */
-function ski(descent, speeds, { measured = true, slope = 0.25, t = 0, y = 0, z = 2000 } = {}) {
-  let state;
-  for (const v of speeds) {
-    t += 1; y += Math.abs(v); z -= v * slope;
-    descent.z = z;
-    state = descent.push({ lon: 6, lat: 45.25 + y / M_LAT, timestamp: t * 1000, measured: measured ? Math.abs(v) : null });
-    if (state === 'done') break;
-  }
-  return { state, t, y, z };
-}
-const fill = (n, v) => Array(n).fill(v);
-const make = () => { const d = new Descent(() => d.z ?? null); return d; };
-
-test('vitesse : maximum, moyenne, dénivelé, et arrêt sur la remontée', () => {
-  for (const measured of [true, false]) {
-    const d = make();
-    let s = ski(d, fill(20, 0), { measured });
-    assert.equal(d.state, 'ready', 'immobile : rien ne part');
-    s = ski(d, [...fill(60, 10), ...fill(20, 20), ...fill(30, 0), ...fill(40, 10)], { ...s, measured });
-    assert.equal(d.state, 'running');
-    // Télésiège : 5 m/s, on remonte.
-    s = ski(d, fill(120, -5), { ...s, measured });
-    assert.equal(d.state, 'done', 'la remontée termine la descente');
-    const r = d.result();
-    assert.ok(Math.abs(kmh(r.max) - 72) <= 1, `max ${kmh(r.max)}`);
-    // 1 400 m en 120 s, arrêt de 30 s non compté : 42 km/h.
-    assert.ok(Math.abs(kmh(r.average) - 42) <= 2, `moyenne ${kmh(r.average)}`);
-    assert.ok(Math.abs(r.distance - 1400) < 60, `distance ${r.distance}`);
-    assert.ok(Math.abs(r.drop - 350) < 15, `dénivelé ${r.drop}`);
-    assert.ok(Math.abs(r.seconds - 150) < 6, `durée ${r.seconds}`);
-  }
-});
-
-test('vitesse : une valeur aberrante ne fait pas un record', () => {
-  const d = make();
-  ski(d, [...fill(30, 10), 35, ...fill(30, 10), 300, ...fill(10, 10)]);
-  assert.equal(kmh(d.run.max), 36);
-});
-
-test('vitesse : signal perdu signalé, longue pause terminée, faux départ ignoré', () => {
-  const d = make();
-  let s = ski(d, fill(30, 10));
-  s = ski(d, fill(5, 10), { ...s, t: s.t + 25, y: s.y + 250 });
-  assert.equal(d.result().lost, 26);
-  assert.ok(Math.abs(kmh(d.average) - 36) <= 1);
-  s = ski(d, fill(200, 0), s);
-  assert.equal(d.state, 'done');
-  const short = make();
-  ski(short, fill(5, 3));
-  short.finish();
-  assert.equal(short.result(), null);
-});
-
-test('vitesse : sur les vraies pistes, GPS bruité, seule la remontée arrête la mesure', (t0) => {
-  const file = (path) => readFileSync(new URL(`../data/${path}`, import.meta.url));
-  const bin = file('altitudes.bin');
-  const net = new Network(JSON.parse(file('network.json')), new Int16Array(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length)));
-  const { items } = JSON.parse(file('status.json'));
-  const byId = new Map(items.map((i) => [i.id, { ...i, status: 'OPEN' }]));
-  const { villages } = JSON.parse(readFileSync(new URL('../config/app.json', import.meta.url)));
-  let seed = 1;
-  const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 24; }; // ±12 m
-  const M_LON = M_LAT * Math.cos(45.26 * Math.PI / 180);
-  let runs = 0;
-  const starts = [...villages, ...[...net.lifts.keys()].map((id) => ({ ...net.entrance(id), name: id }))];
-  for (const from of starts) for (const to of villages) {
-    if (from === to) continue;
-    const { steps = [] } = net.plan({ from, to, byId, maxLevel: 'BLACK', now: new Date().setHours(11, 0, 0, 0) });
-    // Descentes d'un seul tenant, chacune suivie de sa remontée.
-    let descent = null;
-    let t = 0;
-    let true_ = 0;
-    for (const step of steps) {
-      const lift = step.kind === 'lift';
-      if (step.kind === 'piste' && !descent) { descent = new Descent((lon, lat) => net.altitudeAt(lon, lat)); true_ = 0; }
-      if (!descent) continue;
-      const v = lift ? 5 : 12;
-      let left = 0;
-      let state;
-      for (let i = 0; i < step.line.length - 1 && state !== 'done'; i += 1) {
-        const [a, b] = [step.line[i], step.line[i + 1]];
-        const d = Math.hypot((b[0] - a[0]) * M_LON, (b[1] - a[1]) * M_LAT);
-        for (; left < d && state !== 'done'; left += v) {
-          t += 1;
-          if (!lift) true_ += v;
-          state = descent.push({
-            lon: a[0] + (b[0] - a[0]) * left / d + noise() / M_LON, lat: a[1] + (b[1] - a[1]) * left / d + noise() / M_LAT,
-            timestamp: t * 1000, measured: v,
-          });
-        }
-        left -= d;
-      }
-      if (!lift) { assert.equal(state === 'done', false, `${from.name} → ${to.name} : coupée sur ${step.id}`); continue; }
-      assert.equal(state, 'done', `${from.name} → ${to.name} : la remontée ${step.id} n'arrête rien`);
-      const r = descent.result();
-      if (true_ > 200) {
-        assert.ok(Math.abs(r.distance - true_) < Math.max(60, true_ * 0.15), `${from.name} → ${to.name} : ${Math.round(r.distance)} m pour ${true_}`);
-        runs += 1;
-      }
-      descent = null;
-    }
-  }
-  t0.diagnostic(`${runs} descentes mesurées`);
-  assert.ok(runs >= 15, `${runs} descentes`);
 });

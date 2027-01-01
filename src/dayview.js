@@ -2,9 +2,7 @@
 // fonctions reçoivent l'application et renvoient des nœuds, sans rien retenir.
 
 import { h, icon } from './dom.js';
-import { kmh } from './descent.js';
 import { chip } from './panels.js';
-import { runsList } from './speed.js';
 import { ageMinutes, formatAge, LEVELS, shortName } from './status.js';
 import { advice, degrees, skiHours, skyOf } from './weather.js';
 
@@ -98,11 +96,9 @@ function weatherSection(app) {
 
 function journalSection(app) {
   const { journal } = app;
-  const runs = app.todayRuns();
   const figure = (value, label) => h('div', { class: 'fig' }, h('b', {}, value), h('small', {}, label));
   const waiting = !app.geo.wanted;
   const started = journal.state.from !== null;
-  const fastest = runs.length ? Math.max(...runs.map((r) => r.max)) : null;
   return h('section', { class: 'sector' },
     h('h2', {}, 'Mon bilan du jour', started ? h('small', {}, `${formatClock(journal.state.from)} – ${formatClock(journal.state.to)}`) : null),
     started ? [
@@ -111,16 +107,14 @@ function journalSection(app) {
         figure(String(journal.runs), journal.runs > 1 ? 'descentes' : 'descente'),
         figure(String(journal.rides), journal.rides > 1 ? 'remontées' : 'remontée')),
       h('div', { class: 'figs figs--pair' },
-        figure(`${Math.round(journal.state.top).toLocaleString('fr-FR')} m`, 'point le plus haut'),
-        fastest === null ? null : figure(`${kmh(fastest)} km/h`, 'vitesse max mesurée')),
+        figure(`${Math.round(journal.state.top).toLocaleString('fr-FR')} m`, 'point le plus haut')),
       journal.rides ? h('p', {}, journal.favourites.map(([id, n]) => {
         const item = app.status.byId.get(id);
         return `${item ? shortName(item) : 'Remontée'}${n > 1 ? ` × ${n}` : ''}`;
       }).join(', ')) : null,
     ] : h('p', { class: 'empty' }, waiting ? 'Autorisez la position pour compter vos descentes.' : 'Le compte commence dès que vous êtes sur les pistes.'),
     waiting ? h('button', { class: 'btn', type: 'button', onclick: () => app.locate({ quiet: true }) }, 'Activer ma position') : null,
-    h('p', { class: 'hint' }, 'Compté quand la carte est affichée ou en mode poche. Téléphone verrouillé, rien n’est compté : votre vraie journée peut donc être plus grande. Ces chiffres restent sur votre téléphone et s’effacent le lendemain.'),
-    runsList(runs));
+    h('p', { class: 'hint' }, 'Compté quand la carte est affichée ou en mode poche. Téléphone verrouillé, rien n’est compté : votre vraie journée peut donc être plus grande. Ces chiffres restent sur votre téléphone et s’effacent le lendemain.'));
 }
 
 export const dayPanel = (app) => [returnSection(app), weatherSection(app), journalSection(app)];

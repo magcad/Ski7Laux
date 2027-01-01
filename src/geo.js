@@ -25,7 +25,7 @@ export class Geolocator extends EventTarget {
     this.wanted = false;    // l'application a besoin de positions
     this.pace = 15;         // secondes entre deux positions ; 0 : en continu ; null : éteint
     this.watchId = null;
-    this.position = null;   // { lon, lat, accuracy, speed, measured, heading, timestamp }
+    this.position = null;   // { lon, lat, accuracy, speed, heading, timestamp }
     this.status = 'idle';   // idle | locating | imprecise | active | denied | error | unsupported
     this.message = '';
     this.previous = null;
@@ -158,7 +158,6 @@ export class Geolocator extends EventTarget {
       accuracy: accuracy ?? null,
       altitude: Number.isFinite(altitude) ? altitude : null,
       speed: speedMs,
-      measured: Number.isFinite(speed) && speed >= 0 ? speed : null, // par le GPS lui-même, sans lissage
       heading: course,
       timestamp: pos.timestamp,
     };

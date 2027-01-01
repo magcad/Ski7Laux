@@ -29,12 +29,9 @@ Les 7 Laux en un coup d'œil, sur téléphone : **remontées** et **pistes** ouv
   remontées, la météo en haut et en bas, et le bilan du jour (dénivelé, descentes, remontées).
 - **Lieux pratiques** : restaurants, toilettes, parkings et secours, sur la carte en zoomant, ou
   du plus rapide au plus long à rejoindre dans « Où aller ? ».
-- **Vitesse** : à lancer en haut d'une piste. La mesure part et s'arrête toute seule, et donne
-  la vitesse du moment, le maximum, la moyenne, la distance et le dénivelé. Les descentes du
-  jour restent sur le téléphone.
 - **Mode poche** : écran noir et tactile bloqué, la position continue de partir au groupe. Un
   téléphone verrouillé, lui, coupe le GPS de toute application web.
-- **Économe** : le GPS ne se réveille que toutes les 10 à 30 secondes, sauf pour mesurer la vitesse.
+- **Économe** : le GPS ne se réveille que toutes les 10 à 30 secondes, sauf près d'un changement d'étape.
 - **Groupe** : créez un groupe, envoyez le lien, chacun voit les autres et peut proposer un
   rendez-vous au pied d'une remontée.
 - Fonctionne hors réseau avec le dernier état connu et les cartes déjà vues.

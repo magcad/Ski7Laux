@@ -12,7 +12,6 @@ import { Pocket } from './pocket.js';
 import { detailText, groupPanel, levelMark, listPanel, pill, webcamsPanel } from './panels.js';
 import { closingTime, domainMode, FAR_M, Network, progress, REACH_M, timeLeft } from './route.js';
 import { Settings, today } from './settings.js';
-import { SpeedScreen } from './speed.js';
 import { ageMinutes, avalanche, formatAge, shortName, StatusSource, summary } from './status.js';
 import { VERSION } from './version.js';
 import { feedbackUrl } from './feedback.js';
@@ -43,7 +42,7 @@ const app = {
   config: null, settings: new Settings(), status: null, map: null, geo: new Geolocator(), group: null,
   filters: { lifts: { openOnly: false }, trails: { openOnly: false, level: null, groomed: false } },
   tab: 'carte', invite: null, selected: null, toastTimer: null,
-  network: null, viewer: null, speed: null, pocket: null, measure() {},
+  network: null, viewer: null, pocket: null, measure() {},
   weather: null, spots: [], spotKind: null,
   told: null,     // dernier rendez-vous envoyé
   from: null,     // départ choisi à la main ; `null` : le GPS
@@ -401,7 +400,7 @@ const app = {
   },
 
   /** Rien d'autre n'a besoin de l'écran : un trajet se rattrape dès qu'on le rallume. */
-  get awake() { return this.speed.measuring || this.pocket.open; },
+  get awake() { return this.pocket.open; },
 
   /** Garde l'écran allumé : verrouillé, le téléphone ne donne plus sa position. */
   async keepAwake() {
@@ -411,7 +410,7 @@ const app = {
       const lock = this.wake = await navigator.wakeLock.request('screen');
       lock.addEventListener('release', () => { if (this.wake === lock) this.wake = null; });
       if (!this.awake) lock.release(); // arrêtée pendant la demande
-    } catch { this.wake = null; } // refusé, batterie faible : on mesure tant que l'écran tient
+    } catch { this.wake = null; } // refusé, batterie faible : on continue tant que l'écran tient
   },
 
   /** Règle le GPS sur ce qui sert en ce moment. */
@@ -421,7 +420,6 @@ const app = {
     const { trip } = this;
     this.geo.setPace(gpsPace({
       hidden: document.hidden,
-      measuring: this.speed.measuring,
       pocket: this.pocket.open,
       trip: trip?.started ? {
         tracked: trip.tracked, off: trip.off, left: trip.left, speed: position?.speed,
@@ -512,8 +510,8 @@ const app = {
     if (!short || info.planned) return;
     const minutes = info.here.kind === 'late' ? -1 : (advised(info.here.limit) - Date.now()) / 60000;
     const stage = info.here.kind === 'late' ? 4 : RETURN_STAGES.filter((m) => minutes <= m).length;
-    // Mesure de vitesse ou webcam en grand : le message serait caché, il attendra la fermeture.
-    if (this.speed.open || $('viewer').open) return;
+    // Webcam en grand : le message serait caché, il attendra la fermeture.
+    if ($('viewer').open) return;
     if (stage > (this.warned ?? 0)) {
       this.toast(`${text.title}. ${text.detail ?? ''}`, 15000);
       navigator.vibrate?.([300, 150, 300]);
@@ -549,14 +547,6 @@ const app = {
   kmAway({ lon, lat }) {
     return Math.min(...this.config.villages.map((v) => distanceMeters(lon, lat, v.lon, v.lat))) / 1000;
   },
-
-  todayRuns() {
-    const runs = this.settings.get('runs');
-    return runs?.day === today() ? runs.list : [];
-  },
-
-  /** Les descentes du jour restent sur le téléphone, et ne sont envoyées à personne. */
-  addRun(run) { this.settings.update({ runs: { day: today(), list: [...this.todayRuns(), run].slice(-40) } }); },
 
   endTrip() {
     this.trip = null;
@@ -748,7 +738,6 @@ const app = {
     this.noteJournal(position);
     this.checkReturn();
     if (this.awake) {
-      this.speed.push(position);
       if (this.sharing) this.group.share(position, this.settings.get('memberName'));
       this.pocket.render();
       this.tune();
@@ -894,10 +883,8 @@ async function boot() {
   const firstStatus = app.status.start();
 
   $('age').addEventListener('click', () => { $('age').textContent = 'Actualisation…'; app.status.refresh(); });
-  app.speed = new SpeedScreen(app);
   app.pocket = new Pocket(app);
   $('btn-pocket').addEventListener('click', () => app.pocket.start());
-  $('btn-speed').addEventListener('click', () => app.speed.start());
   app.viewer = new PanViewer($('viewer-frame'));
   $('viewer-plus').addEventListener('click', () => app.viewer.zoom(1.6));
   $('viewer-minus').addEventListener('click', () => app.viewer.zoom(1 / 1.6));

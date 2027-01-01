@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { emptyDay, Journal } from '../src/journal.js';
 import { Network } from '../src/route.js';
+import { Settings } from '../src/settings.js';
 import { groupBySector, isGroomed } from '../src/status.js';
 import { advice, degrees, parseForecast, skiHours, skyOf } from '../src/weather.js';
 
@@ -168,4 +169,11 @@ test('lieux pratiques : tous accessibles, et à pied quand ils sont à côté', 
   assert.deepEqual(plan.steps.map((s) => s.kind), ['walk']);
   assert.ok(plan.time < 300);
   assert.ok(net.times({ from, places: [wc], byId, maxLevel: 'BLUE', now: at(11) })[0] < 300);
+});
+
+test('réglages : les vitesses enregistrées par une ancienne version sont effacées du téléphone', () => {
+  const store = { 'ski7laux.settings.v1': JSON.stringify({ memberName: 'Léa', runs: { day: '2027-01-01', list: [{ max: 20 }] } }) };
+  const settings = new Settings({ getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } });
+  assert.equal(settings.get('memberName'), 'Léa');
+  assert.ok(!store['ski7laux.settings.v1'].includes('runs'));
 });
