@@ -137,6 +137,10 @@ adresses IP. Quiconque possède le code voit en revanche le groupe : ne le publi
 La [page de fréquentation](https://magcad.github.io/Ski7Laux/frequentation.html) montre le nombre
 d'appareils par jour, et rien d'autre. Ni cookie, ni identifiant, ni outil de mesure extérieur.
 
+- Chaque appareil compte **une fois par jour**, même s'il ouvre l'application dix fois. Une personne
+  qui utilise un téléphone et un ordinateur compte pour deux.
+- C'est un ordre de grandeur : GitHub actualise ses compteurs avec du retard, et un passage sans
+  réseau n'est pas compté ce jour-là.
 - Une fois par jour, l'application télécharge un petit fichier « du jour » joint à une
   [release](https://github.com/magcad/Ski7Laux/releases) du dépôt ; GitHub en compte les
   téléchargements. La demande ne porte ni nom, ni position, ni groupe, ni page d'origine, seulement

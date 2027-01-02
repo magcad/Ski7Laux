@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { summarize } from '../src/frequentation.js';
 import { countVisit, visitFiles } from '../src/visit.js';
 
@@ -46,4 +47,10 @@ test('page : jours sans visite gardés, jours à venir ignorés, années additio
   assert.deepEqual(days, [{ day: '2027-01-13', count: 4 }, { day: '2027-01-14', count: 0 }, { day: '2027-01-15', count: 9 }]);
   assert.equal(devices, 10);
   assert.deepEqual(summarize([{}], now), { days: [], devices: 0 });
+});
+
+test('page : trop peu de texte pour que le mode Lecteur de Safari masque les chiffres', async () => {
+  const html = await readFile(new URL('../frequentation.html', import.meta.url), 'utf8');
+  const text = html.replace(/<!--.*?-->/gs, '').match(/<main>(.*)<\/main>/s)[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  assert.ok(text.length < 200, `${text.length} caractères`);
 });

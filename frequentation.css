@@ -6,8 +6,9 @@ h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; }
 h2 { margin: 0 0 .6rem; font-size: 1.1rem; }
 section { margin-top: 2rem; }
 p { margin: 0 0 .7rem; }
-.sub, .tile small, .axis, section > p { color: var(--muted); }
-section > p b { color: var(--text); }
+.sub, .tile small, .axis { color: var(--muted); }
+.more { margin-top: 2rem; }
+.more a { display: inline-block; padding: .6rem 0; color: var(--bar-on); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin-top: 1.2rem; }
 .tile { display: grid; padding: .8rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .tile b { font-size: 2rem; line-height: 1.15; }
